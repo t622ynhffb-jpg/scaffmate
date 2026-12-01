@@ -4,6 +4,7 @@ import type { Duty, JobInput, LadderPosition } from '../engine';
 export interface FormState {
   jobName: string;
   customer: string;
+  reference: string;
   address: string;
   scaffoldType: 'independent';
   duty: Duty | '';
@@ -34,7 +35,7 @@ export const EXTRA_ITEMS = [
 ];
 
 export const blankForm = (): FormState => ({
-  jobName: '', customer: '', address: '', scaffoldType: 'independent', duty: '', length: '', lengthUnit: 'ft',
+  jobName: '', customer: '', reference: '', address: '', scaffoldType: 'independent', duty: '', length: '', lengthUnit: 'ft',
   outsideBoards: '', insideBoards: '', rowSpacingMm: '', maxBayM: '', lifts: '', kickerMm: '', liftHeightM: '', liftHeightsM: '',
   boardedLifts: [], ladder: '', ties: '', insideGapMm: '', insideRailMethod: 'stop-ends', sheeted: false, extras: {}, notes: '',
 });

@@ -15,17 +15,22 @@ await new Promise((res, rej) => {
   setTimeout(() => rej(new Error('preview timeout')), 20000);
 });
 
+async function top(page) {
+  await page.evaluate(() => { window.scrollTo(0, 0); document.querySelector('.editor')?.scrollTo(0, 0); });
+}
+
 async function fillJob(page, j) {
   console.error('filling', j.name);
   await page.getByRole('button', { name: 'New job' }).click();
-  await page.getByRole('tab', { name: /Job Setup/ }).click();
+  await page.getByRole('tab', { name: /Job setup/i }).click();
   await page.getByLabel('Job name').fill(j.name);
   await page.getByLabel('Customer').fill(j.customer);
   await page.getByLabel('Address').fill(j.address);
-  await page.getByRole('button', { name: /Next: Scaffold/ }).click();
+  await page.getByRole('button', { name: /Continue to scaffold/i }).click();
   await page.getByLabel('Length', { exact: true }).fill(String(j.lengthFt));
   await page.getByLabel('Number of lifts', { exact: true }).fill(String(j.lifts));
   await page.getByRole('button', { name: 'Fill taught set-up' }).click();
+  await page.locator('.editor').evaluate((e) => { e.scrollTop = 0; window.scrollTo(0, 0); });
 }
 
 const browser = await chromium.launch();
@@ -41,14 +46,16 @@ try {
 
     // new job opens blank on the Job Setup tab
     results[`${vp.name}-blank-jobname`] = await page.getByLabel('Job name').inputValue();
-    if (vp.name === 'desktop') await page.screenshot({ path: `${OUT}/job-setup-tab-desktop.png`, fullPage: true });
+    await top(page);
+    await page.screenshot({ path: `${OUT}/job-setup-tab-${vp.name}.png`, fullPage: true });
 
     await fillJob(page, { name: '26ft one-lift (spec example)', customer: 'Example', address: 'Test street', lengthFt: 26, lifts: 1 });
     await page.getByRole('button', { name: /13ft tube/ }).click();
     if (vp.name === 'desktop') {
-      await page.screenshot({ path: `${OUT}/26ft-one-lift-desktop.png`, fullPage: true });
+      await top(page); await page.screenshot({ path: `${OUT}/26ft-one-lift-desktop.png`, fullPage: true });
     } else {
-      await page.locator('section.out').screenshot({ path: `${OUT}/26ft-one-lift-mobile.png` });
+      await page.locator('.results').screenshot({ path: `${OUT}/26ft-one-lift-mobile.png` });
+      await top(page); await page.screenshot({ path: `${OUT}/26ft-one-lift-full-mobile.png`, fullPage: true });
     }
     results[`${vp.name}-26ft-lines`] = await page.locator('.gear-row .gear-head').allInnerTexts();
 
@@ -56,23 +63,23 @@ try {
       await page.getByRole('button', { name: 'Save job' }).click();
       await fillJob(page, { name: '60ft four-lift', customer: 'Example', address: 'High street', lengthFt: 60, lifts: 4 });
       await page.getByRole('button', { name: /Doubles/ }).click();
-      await page.screenshot({ path: `${OUT}/60ft-four-lift-desktop.png`, fullPage: true });
+      await top(page); await page.screenshot({ path: `${OUT}/60ft-four-lift-desktop.png`, fullPage: true });
       results['60ft-lines'] = await page.locator('.gear-row .gear-head').allInnerTexts();
       await page.getByRole('button', { name: 'Save job' }).click();
 
       await fillJob(page, { name: '13ft three-lift (spec example)', customer: 'Example', address: 'Mill lane', lengthFt: 13, lifts: 3 });
       await page.getByLabel('Loading quantities (round up to 5)').check();
-      await page.screenshot({ path: `${OUT}/13ft-three-lift-loading-desktop.png`, fullPage: true });
+      await top(page); await page.screenshot({ path: `${OUT}/13ft-three-lift-loading-desktop.png`, fullPage: true });
       // expanded lines: 3-lift standard pattern (owner-confirmed) and swivels (guidance, with sources)
       await page.getByLabel('Loading quantities (round up to 5)').uncheck();
       await page.getByRole('button', { name: /16ft tube/ }).click();
       await page.getByRole('button', { name: /Swivels/ }).click();
-      await page.screenshot({ path: `${OUT}/13ft-three-lift-rules-expanded-desktop.png`, fullPage: true });
+      await top(page); await page.screenshot({ path: `${OUT}/13ft-three-lift-rules-expanded-desktop.png`, fullPage: true });
       await page.getByRole('button', { name: /16ft tube/ }).click();
       await page.getByRole('button', { name: /Swivels/ }).click();
       await page.getByRole('button', { name: /28in butt/ }).click();
       await page.getByRole('button', { name: /Anchor ties/ }).click();
-      await page.screenshot({ path: `${OUT}/13ft-three-lift-halo-ties-expanded-desktop.png`, fullPage: true });
+      await top(page); await page.screenshot({ path: `${OUT}/13ft-three-lift-halo-ties-expanded-desktop.png`, fullPage: true });
 
       // reload and reopen the first saved job: it must come back with the same gear list
       await page.reload();
@@ -80,8 +87,9 @@ try {
       results['saved-options'] = opts;
       const firstValue = await page.getByLabel('Saved jobs').locator('option').nth(2).getAttribute('value');
       await page.getByLabel('Saved jobs').selectOption(firstValue);
-      await page.getByRole('tab', { name: /Job Setup/ }).click();
+      await page.getByRole('tab', { name: /Job setup/i }).click();
       results['reopened-name'] = await page.getByLabel('Job name').inputValue();
+      await page.getByRole('tab', { name: /Scaffold/i }).click();
       results['reopened-lines'] = await page.locator('.gear-row .gear-head').allInnerTexts();
     }
     results[`${vp.name}-page-errors`] = errors;

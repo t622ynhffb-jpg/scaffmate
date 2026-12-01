@@ -40,7 +40,10 @@ src/engine/
   gearlist.ts   ← counts components into the gear list (nothing else)
   types.ts
 src/ui/         ← React page: 1 Job Setup / 2 Scaffold & Loadout tabs, steppers, lift cards,
-                  saved jobs, CSV and Print/PDF, gear list with "why" for every line
+                  saved jobs, CSV and Print/PDF, gear list with "why" for every line.
+                  Look and layout copied from the owner's previous Scaffmate app (colours, Barlow
+                  Condensed / IBM Plex fonts, header, numbered section heads, steppers, lift cards);
+                  none of its calculation code is used. See DESIGN-NOTES.md.
 tests/          ← regression tests from the owner's examples and invariant tests
 QUESTIONS.md    ← open construction-rule questions for the owner
 ```

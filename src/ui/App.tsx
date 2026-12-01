@@ -1,8 +1,15 @@
+/**
+ * Scaffmate UI. Look and layout follow the owner's previous Scaffmate app (dark header with hazard
+ * stripe, 1 · Job Setup / 2 · Scaffold & Loadout workflow, numbered section heads, bordered
+ * −/+ steppers, lift cards with a Boarded switch). All quantities come from src/engine.
+ */
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { RULE_BY_ID, SOURCES, calculate } from '../engine';
 import type { CalcResult, GearLine, RuleStatus } from '../engine';
 import { EXTRA_ITEMS, blankForm, taughtSetup, toJobInput, type FormState } from './form';
 import { loadJobs, saveJobs, type SavedJob } from './storage';
+
+const DISCLAIMER = 'Estimator only — not a structural design and not TG20 or SG4 compliance. Ties, rakers and anything flagged must be checked by a competent person.';
 
 const STATUS_LABEL: Record<RuleStatus, string> = {
   confirmed: 'Confirmed rule',
@@ -13,40 +20,84 @@ const STATUS_LABEL: Record<RuleStatus, string> = {
   assumption: 'Assumption – check',
 };
 
-function Field(props: { label: string; hint?: string; children: ReactNode; wide?: boolean }) {
-  return (
-    <label className={`field${props.wide ? ' wide' : ''}`}>
-      <span className="field-label">{props.label}</span>
-      {props.children}
-      {props.hint && <span className="hint">{props.hint}</span>}
-    </label>
-  );
-}
+const cx = (...c: (string | false | undefined)[]) => c.filter(Boolean).join(' ');
 
-/** Number box with big − / + buttons. */
-function Stepper(props: { label: string; value: string; onChange: (v: string) => void; step?: number; min?: number; max?: number; hint?: string; suffix?: ReactNode; decimal?: boolean; wide?: boolean }) {
-  const step = props.step ?? 1;
-  const bump = (d: number) => {
-    const n = Number(props.value) || 0;
-    let v = Math.round((n + d) * 100) / 100;
-    if (props.min !== undefined) v = Math.max(props.min, v);
-    if (props.max !== undefined) v = Math.min(props.max, v);
-    props.onChange(String(v));
-  };
+/* ---- small icons (inline, no icon library) ---- */
+const Svg = ({ d }: { d: string }) => (
+  <svg className="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={d} /></svg>
+);
+const I = {
+  reset: <Svg d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5" />,
+  download: <Svg d="M12 3v12m0 0-4-4m4 4 4-4M4 21h16" />,
+  print: <Svg d="M6 9V3h12v6M6 18H4v-7h16v7h-2M8 14h8v7H8z" />,
+  shield: <Svg d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6l-8-3zM12 8v4m0 4h.01" />,
+  save: <Svg d="M5 3h11l3 3v15H5zM8 3v6h8M8 21v-7h8v7" />,
+  arrow: <Svg d="M5 12h14m-6-6 6 6-6 6" />,
+};
+
+/* ---- field primitives (patterns from the old app's fields.tsx) ---- */
+function SectionHead({ index, title, right }: { index: string; title: string; right?: ReactNode }) {
   return (
-    <div className={`field stepper-field${props.wide ? ' wide' : ''}`}>
-      <span className="field-label" id={`lbl-${props.label}`}>{props.label}</span>
-      <div className="stepper">
-        <button type="button" aria-label={`Less ${props.label}`} onClick={() => bump(-step)}>−</button>
-        <input aria-label={props.label} inputMode={props.decimal ? 'decimal' : 'numeric'} value={props.value} onChange={(e) => props.onChange(e.target.value)} />
-        <button type="button" aria-label={`More ${props.label}`} onClick={() => bump(step)}>+</button>
-        {props.suffix}
-      </div>
-      {props.hint && <span className="hint">{props.hint}</span>}
+    <div className="section-head">
+      <span className="sec-index">{index}</span>
+      <h3>{title}</h3>
+      <div className="sec-right">{right}</div>
     </div>
   );
 }
 
+function Field(props: { label: string; hint?: string; help?: ReactNode; children: ReactNode; wide?: boolean }) {
+  return (
+    <label className={cx('field', props.wide && 'wide')}>
+      <span className="field-label">{props.label}{props.hint && <span className="field-hint">{props.hint}</span>}</span>
+      {props.children}
+      {props.help && <span className="help">{props.help}</span>}
+    </label>
+  );
+}
+
+/** Bordered number box with − / + (old app NumField). */
+function NumField(props: { label: string; value: string; onChange: (v: string) => void; step?: number; min?: number; max?: number; unit?: string; placeholder?: string }) {
+  const step = props.step ?? 1;
+  const bump = (d: number) => {
+    const base = props.value.trim() === '' ? Number(props.placeholder) || 0 : Number(props.value) || 0;
+    let v = Math.round((base + d) * 1000) / 1000;
+    if (props.min !== undefined) v = Math.max(props.min, v);
+    if (props.max !== undefined) v = Math.min(props.max, v);
+    props.onChange(String(v));
+  };
+  const invalid = props.value.trim() !== '' && !Number.isFinite(Number(props.value));
+  return (
+    <div className={cx('num', invalid && 'invalid')}>
+      <button type="button" aria-label={`Decrease ${props.label}`} onClick={() => bump(-step)}>−</button>
+      <input aria-label={props.label} inputMode="decimal" value={props.value} placeholder={props.placeholder} onChange={(e) => props.onChange(e.target.value)} />
+      {props.unit && <span className="num-unit">{props.unit}</span>}
+      <button type="button" aria-label={`Increase ${props.label}`} onClick={() => bump(step)}>+</button>
+    </div>
+  );
+}
+
+function Segmented<T extends string>({ value, options, onChange, label }: { value: T | ''; options: { value: T; label: string }[]; onChange: (v: T) => void; label: string }) {
+  return (
+    <div className="seg" role="radiogroup" aria-label={label}>
+      {options.map((o) => (
+        <button key={o.value} type="button" role="radio" aria-checked={value === o.value} className={value === o.value ? 'on' : ''} onClick={() => onChange(o.value)}>
+          {o.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function Switch({ checked, onChange, label }: { checked: boolean; onChange: (b: boolean) => void; label: string }) {
+  return (
+    <button type="button" role="switch" aria-checked={checked} aria-label={label} className={cx('switch', checked && 'on')} onClick={() => onChange(!checked)}>
+      <span />
+    </button>
+  );
+}
+
+/* ---- output ---- */
 function Sources({ ruleId }: { ruleId: string }) {
   const keys = RULE_BY_ID[ruleId]?.sources ?? [];
   if (!keys.length) return null;
@@ -66,13 +117,13 @@ function GearRow({ line, loading }: { line: GearLine; loading: boolean }) {
   const statuses = [...new Set(line.contributions.map((c) => c.status))];
   const check = statuses.includes('assumption') || statuses.includes('photo');
   return (
-    <li className={`gear-row${check ? ' has-assumption' : ''}`}>
+    <li className={cx('gear-row', check && 'has-assumption')}>
       <button className="gear-head" onClick={() => setOpen(!open)} aria-expanded={open}>
-        <span className="qty">{line.qty}</span>
         <span className="item">{line.item}</span>
-        {loading && <span className="loading">load {line.loadingQty}</span>}
         {statuses.includes('photo') && <span className="badge photo">photos</span>}
         {line.hasAssumption && <span className="badge assumption">assumption</span>}
+        {loading && <span className="calc">{line.qty}</span>}
+        <span className="qty">{loading ? line.loadingQty : line.qty}</span>
         <span className="chev">{open ? '▾' : '▸'}</span>
       </button>
       {open && (
@@ -97,11 +148,29 @@ function GearRow({ line, loading }: { line: GearLine; loading: boolean }) {
   );
 }
 
+/** Tube counts by stock length with a bar (old app tube-stock grid). */
+function TubeGrid({ result, loading }: { result: CalcResult; loading: boolean }) {
+  const tubes = result.gearList.filter((l) => l.category === 'Tubes');
+  const q = (l: GearLine) => (loading ? l.loadingQty : l.qty);
+  const max = Math.max(1, ...tubes.map(q));
+  return (
+    <div className="tube-grid" aria-label="Tubes by length">
+      {tubes.map((l) => (
+        <div key={l.key} className="tube-cell">
+          <div className="tube-ft">{l.item.replace(' tube', '')}</div>
+          <div className="tube-q">{q(l)}</div>
+          <div className="tube-bar" style={{ transform: `scaleX(${q(l) / max})` }} />
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function toCsv(form: FormState, result: CalcResult, loading: boolean) {
   const esc = (v: string | number) => `"${String(v).replace(/"/g, '""')}"`;
   const rows: (string | number)[][] = [
-    ['Scaffmate gear list'], ['Job', form.jobName], ['Customer', form.customer], ['Address', form.address],
-    ['Estimate only: not a structural design; does not show TG20 or SG4 compliance.'], [],
+    ['Scaffmate gear list'], ['Job', form.jobName], ['Reference', form.reference ?? ''], ['Customer', form.customer], ['Address', form.address],
+    [DISCLAIMER], [],
     ['Category', 'Item', 'Quantity', ...(loading ? ['Loading quantity'] : [])],
     ...result.gearList.map((l) => [l.category, l.item, l.qty, ...(loading ? [l.loadingQty] : [])]),
     [], ['Check before loading'],
@@ -110,69 +179,43 @@ function toCsv(form: FormState, result: CalcResult, loading: boolean) {
   return rows.map((r) => r.map(esc).join(',')).join('\r\n');
 }
 
-function Results({ result, loading }: { result: CalcResult; loading: boolean }) {
-  const g = result.geometry!;
+function Loadout({ result, loading, setLoading }: { result: CalcResult; loading: boolean; setLoading: (b: boolean) => void }) {
   const cats = [...new Set(result.gearList.map((l) => l.category))];
-  const important = result.flags.filter((f) => f.level !== 'info');
-  const info = result.flags.filter((f) => f.level === 'info');
-  const m = (mm: number) => `${(mm / 1000).toFixed(2)}m`;
   return (
-    <section className="results" aria-label="Gear list">
-      <div className="summary">
-        <div><span>{g.bays.length}</span>bays of {m(g.bays[0])}</div>
-        <div><span>{g.pairX.length * 2}</span>standards</div>
-        <div><span>{g.levelsMm.length - 1}</span>lifts</div>
-        <div><span>{m(g.fullHeightRequiredMm)}</span>to top handrail</div>
-      </div>
-      <p className="geom">
-        Rows {g.rowSpacingMm}mm apart · lift levels {g.levelsMm.map(m).join(', ')} · boarded lifts {g.boardedLifts.join(', ')}
-      </p>
-      {important.length > 0 && (
-        <div className="flags">
-          <h3>Check before loading</h3>
-          <ul>
-            {important.map((f) => (
-              <li key={f.message} className={f.level}>
-                {f.level === 'unsupported' ? 'Not calculated: ' : ''}{f.message} {f.questionId && <span className="qref">{f.questionId}</span>}
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
+    <div className="loadout">
+      <TubeGrid result={result} loading={loading} />
+      <label className="check">
+        <input type="checkbox" checked={loading} onChange={(e) => setLoading(e.target.checked)} />
+        <span>Loading quantities (round up to 5)</span>
+      </label>
       {cats.map((cat) => (
         <div key={cat} className="cat">
-          <h3>{cat}</h3>
+          <div className="cat-head"><span>{cat}</span><span>{loading ? 'Calc · Load' : 'Qty'}</span></div>
           <ul className="gear">
             {result.gearList.filter((l) => l.category === cat).map((l) => <GearRow key={l.key} line={l} loading={loading} />)}
           </ul>
         </div>
       ))}
-      <details className="notes">
-        <summary>Assumptions and notes ({info.length})</summary>
-        <ul>
-          {info.map((f) => <li key={f.message}>{f.message} {f.questionId && <span className="qref">{f.questionId}</span>}</li>)}
-        </ul>
-      </details>
-    </section>
+    </div>
   );
 }
 
-type Tab = 'setup' | 'scaffold';
+type Screen = 'setup' | 'estimate';
+type OutTab = 'loadout' | 'notes';
 
 export function App() {
   const [form, setForm] = useState<FormState>(blankForm);
   const [jobs, setJobs] = useState<SavedJob[]>(loadJobs);
   const [currentId, setCurrentId] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
-  const [saved, setSaved] = useState('');
-  const [tab, setTab] = useState<Tab>('setup');
+  const [savedAt, setSavedAt] = useState<string>('');
+  const [screen, setScreen] = useState<Screen>('setup');
+  const [outTab, setOutTab] = useState<OutTab>('loadout');
 
   useEffect(() => saveJobs(jobs), [jobs]);
 
-  const set = <K extends keyof FormState>(k: K, v: FormState[K]) => setForm((f) => ({ ...f, [k]: v }));
+  const set = <K extends keyof FormState>(k: K, v: FormState[K]) => { setForm((f) => ({ ...f, [k]: v })); setSavedAt(''); };
   const lifts = Math.max(0, Math.min(20, Math.floor(Number(form.lifts) || 0)));
-
-  // Changing the number of lifts keeps boarded lifts in range (new lifts default to boarded).
   const setLifts = (v: string) =>
     setForm((f) => {
       const n = Math.max(0, Math.min(20, Math.floor(Number(v) || 0)));
@@ -191,16 +234,18 @@ export function App() {
   const { input, missing } = useMemo(() => toJobInput(form), [form]);
   const result = useMemo(() => (input ? calculate(input) : undefined), [input]);
 
-  const newJob = () => { setForm(blankForm()); setCurrentId(null); setSaved(''); setTab('setup'); };
+  const show = (s: Screen) => { setScreen(s); window.scrollTo({ top: 0 }); };
+  const newJob = () => { setForm(blankForm()); setCurrentId(null); setSavedAt(''); show('setup'); };
   const save = () => {
     const id = currentId ?? `job-${Date.now()}`;
-    setJobs((js) => [{ id, savedAt: new Date().toISOString(), form }, ...js.filter((j) => j.id !== id)]);
+    const now = new Date();
+    setJobs((js) => [{ id, savedAt: now.toISOString(), form }, ...js.filter((j) => j.id !== id)]);
     setCurrentId(id);
-    setSaved('Saved on this device');
+    setSavedAt(now.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }));
   };
   const open = (id: string) => {
     const j = jobs.find((x) => x.id === id);
-    if (j) { setForm({ ...blankForm(), ...j.form }); setCurrentId(id); setSaved(''); }
+    if (j) { setForm({ ...blankForm(), ...j.form }); setCurrentId(id); setSavedAt(new Date(j.savedAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })); }
   };
   const remove = () => {
     if (!currentId) return;
@@ -217,198 +262,248 @@ export function App() {
     URL.revokeObjectURL(a.href);
   };
 
+  const g = result?.ok ? result.geometry! : undefined;
+  const m = (mm: number) => (form.lengthUnit === 'ft' ? `${(mm / 304.8).toFixed(1)}ft` : `${(mm / 1000).toFixed(2)}m`);
+  const issues = result?.ok ? result.flags.filter((f) => f.level !== 'info') : [];
+  const notes = result?.ok ? result.flags.filter((f) => f.level === 'info') : [];
+
   return (
-    <div className="app">
-      <header className="masthead">
-        <div className="brand">
-          <h1>SCAFFMATE</h1>
-          <span className="sub">Independent scaffold gear lists</span>
-        </div>
-        <div className="head-actions">
-          <button className="btn dark" onClick={exportCsv} disabled={!result?.ok}>CSV</button>
-          <button className="btn dark" onClick={() => window.print()} disabled={!result?.ok}>Print / PDF</button>
+    <div className="page">
+      <header className="masthead no-print">
+        <div className="hazard thin" />
+        <div className="mast-inner">
+          <div className="brand">
+            <span className="wordmark">Scaffmate</span>
+            <span className="tagline">gear list estimator · UK tube &amp; fitting</span>
+          </div>
+          <span className="save-status"><span className={cx('dot', savedAt ? 'ok' : 'idle')} />{savedAt ? `Saved in this browser ${savedAt}` : currentId ? 'Unsaved changes' : 'Not saved yet'}</span>
+          <div className="mast-actions">
+            <button className="hbtn" onClick={newJob} title="New job">{I.reset}<span className="hide-sm">New job</span></button>
+            <button className="hbtn" onClick={exportCsv} disabled={!result?.ok}>{I.download}CSV</button>
+            <button className="hbtn primary" onClick={() => { setScreen('estimate'); setOutTab('loadout'); setTimeout(() => window.print(), 50); }} disabled={!result?.ok}>{I.print}Print / PDF</button>
+          </div>
         </div>
       </header>
-      <div className="hazard" aria-hidden="true" />
-      <div className="disclaimer" role="note">
-        Estimate only: an estimating aid, not a structural design. Does not show TG20 or SG4 compliance. Ties, rakers and anything flagged must be checked by a competent person.
-      </div>
+      <div className="disclaimer no-print" role="note">{I.shield}<span>{DISCLAIMER}</span></div>
 
-      <div className="jobbar">
-        <button className="btn" onClick={newJob}>New job</button>
-        <select aria-label="Saved jobs" value={currentId ?? ''} onChange={(e) => e.target.value && open(e.target.value)}>
-          <option value="">{jobs.length ? `Saved jobs (${jobs.length})` : 'No saved jobs'}</option>
-          {jobs.map((j) => (
-            <option key={j.id} value={j.id}>{j.form.jobName || 'Untitled job'} — {new Date(j.savedAt).toLocaleDateString('en-GB')}</option>
-          ))}
-        </select>
-        <button className="btn primary" onClick={save}>Save job</button>
-        {currentId && <button className="btn ghost" onClick={remove}>Delete</button>}
-        {saved && <span className="saved">{saved}</span>}
-      </div>
-
-      <nav className="tabs" role="tablist">
-        <button role="tab" aria-selected={tab === 'setup'} className={tab === 'setup' ? 'on' : ''} onClick={() => setTab('setup')}>
-          <span className="step">1</span> Job Setup
-        </button>
-        <button role="tab" aria-selected={tab === 'scaffold'} className={tab === 'scaffold' ? 'on' : ''} onClick={() => setTab('scaffold')}>
-          <span className="step">2</span> Scaffold &amp; Loadout
-        </button>
+      <nav className="workflow no-print" aria-label="Job workflow" role="tablist">
+        <button role="tab" aria-selected={screen === 'setup'} className={screen === 'setup' ? 'on' : ''} onClick={() => show('setup')}>1 · Job setup</button>
+        <button role="tab" aria-selected={screen === 'estimate'} className={screen === 'estimate' ? 'on' : ''} onClick={() => show('estimate')}>2 · Scaffold &amp; loadout</button>
+        <div className="jobs">
+          <select aria-label="Saved jobs" value={currentId ?? ''} onChange={(e) => e.target.value && open(e.target.value)}>
+            <option value="">{jobs.length ? `Saved jobs (${jobs.length})` : 'No saved jobs'}</option>
+            {jobs.map((j) => <option key={j.id} value={j.id}>{j.form.jobName || 'Untitled job'} — {new Date(j.savedAt).toLocaleDateString('en-GB')}</option>)}
+          </select>
+          <button className="btn dark" onClick={save}>{I.save}Save job</button>
+          {currentId && <button className="btn ghost" onClick={remove}>Delete</button>}
+        </div>
       </nav>
 
-      <main className={tab}>
-        <section className="form" aria-label="Job details">
-          {tab === 'setup' && (
-            <>
-              <h2>Job details</h2>
-              <div className="grid">
-                <Field label="Job name"><input value={form.jobName} onChange={(e) => set('jobName', e.target.value)} /></Field>
-                <Field label="Customer"><input value={form.customer} onChange={(e) => set('customer', e.target.value)} /></Field>
-                <Field label="Address" wide><input value={form.address} onChange={(e) => set('address', e.target.value)} /></Field>
-                <Field label="Scaffold type">
-                  <select value={form.scaffoldType} onChange={() => set('scaffoldType', 'independent')}>
-                    <option value="independent">Independent (straight run)</option>
-                    <option disabled>Towers, birdcages, loading bays – later</option>
-                  </select>
-                </Field>
-                <Field label="Duty">
-                  <select value={form.duty} onChange={(e) => set('duty', e.target.value as FormState['duty'])}>
-                    <option value="">Choose…</option>
-                    <option value="very-light">Very light duty (2.4m bays*)</option>
-                    <option value="light">Light duty (2.4m bays*)</option>
-                    <option value="general">General purpose (2.0m bays)</option>
-                    <option value="heavy">Heavy duty (1.8m bays)</option>
-                  </select>
-                </Field>
-                <Field label="Notes" wide><textarea rows={3} value={form.notes} onChange={(e) => set('notes', e.target.value)} /></Field>
-              </div>
-              <p className="hint">* 2.4m bays drop to 2.0m with more than one inside board, over 10m, or sheeted.</p>
-              <div className="card disabled" aria-disabled="true">
-                <h3>Drawings &amp; Photos</h3>
-                <p>Upload a drawing or site photos to fill the job in for you. Coming later: the calculations come first.</p>
-                <button className="btn ghost" disabled>Upload</button>
-              </div>
-              <div className="actions">
-                <button className="btn primary big" onClick={() => setTab('scaffold')}>Next: Scaffold &amp; Loadout →</button>
-              </div>
-            </>
-          )}
+      {screen === 'setup' && (
+        <main className="setup">
+          <SectionHead index="00" title="Job setup" />
+          <div className="stack">
+            <Field label="Customer name"><input aria-label="Customer" placeholder="e.g. Acme Scaffolding" value={form.customer} onChange={(e) => set('customer', e.target.value)} /></Field>
+            <Field label="Full site address" help="Include street, town and postcode.">
+              <textarea aria-label="Address" rows={3} placeholder={'e.g. 10 Example Road\nTown\nPostcode'} value={form.address} onChange={(e) => set('address', e.target.value)} />
+            </Field>
+            <div className="grid2">
+              <Field label="Job name"><input aria-label="Job name" placeholder="e.g. Mill Lane front elevation" value={form.jobName} onChange={(e) => set('jobName', e.target.value)} /></Field>
+              <Field label="Job reference"><input className="mono" aria-label="Job reference" placeholder="e.g. JOB-104" value={form.reference ?? ''} onChange={(e) => set('reference', e.target.value)} /></Field>
+            </div>
+            <Field label="Scaffold type" help="Independent tube & fitting, straight run. Towers, birdcages and loading bays come later.">
+              <select value={form.scaffoldType} onChange={() => set('scaffoldType', 'independent')}>
+                <option value="independent">Independent · tube &amp; fitting</option>
+              </select>
+            </Field>
+            <Field label="Requested loading duty"
+              help={form.duty === 'light' || form.duty === 'very-light' ? '2.4m bays only with no more than one inside board, up to 10m, not sheeted; otherwise 2.0m (your rule).' : form.duty === 'heavy' ? '1.8m bays, board transoms no more than 0.9m apart.' : form.duty === 'general' ? '2.0m bays.' : 'Choose the duty: it sets the maximum bay.'}>
+              <select aria-label="Duty" value={form.duty} onChange={(e) => set('duty', e.target.value as FormState['duty'])}>
+                <option value="">Choose…</option>
+                <option value="very-light">Very light duty</option>
+                <option value="light">Light duty</option>
+                <option value="general">General purpose</option>
+                <option value="heavy">Heavy duty</option>
+              </select>
+            </Field>
+            <Field label="Notes"><textarea rows={3} value={form.notes} onChange={(e) => set('notes', e.target.value)} /></Field>
+          </div>
 
-          {tab === 'scaffold' && (
-            <>
-              <h2>Scaffold</h2>
-              <div className="grid">
-                <Stepper wide label="Length" value={form.length} onChange={(v) => set('length', v)} min={0} decimal hint="Whole length, end to end of boards"
-                  suffix={
-                    <div className="toggle" role="group" aria-label="Length unit">
-                      {(['ft', 'm'] as const).map((u) => (
-                        <button type="button" key={u} className={form.lengthUnit === u ? 'on' : ''} onClick={() => set('lengthUnit', u)}>{u}</button>
-                      ))}
-                    </div>
-                  } />
-                <Stepper label="Number of lifts" value={form.lifts} onChange={setLifts} min={0} max={20} />
-                <Stepper label="Outside boards" value={form.outsideBoards} onChange={(v) => set('outsideBoards', v)} min={1} max={8} hint="4 = 38in between standards" />
-                <Stepper label="Inside boards" value={form.insideBoards} onChange={(v) => set('insideBoards', v)} min={0} max={6} hint="Towards the building" />
-                <Stepper label="Kicker height (mm)" value={form.kickerMm} onChange={(v) => set('kickerMm', v)} step={50} min={0} max={1000} />
-                <Stepper label="Lift height (m)" value={form.liftHeightM} onChange={(v) => set('liftHeightM', v)} step={0.1} min={0.5} max={4} decimal />
-              </div>
+          <div className="spacer" />
+          <SectionHead index="··" title="Drawings & photos" right={<span className="pill">coming later</span>} />
+          <div className="dropzone grid-paper" aria-disabled="true">
+            <div className="hazard bar" />
+            <p className="dz-title">Drawings &amp; photos</p>
+            <p className="dz-body">Upload a drawing or site photos to fill the job in for you. Switched off for now: the calculations come first.</p>
+          </div>
 
-              {lifts > 0 && (
-                <div className="lift-cards">
-                  {Array.from({ length: lifts }, (_, i) => lifts - i).map((l) => {
-                    const on = form.boardedLifts.includes(l);
-                    return (
-                      <div key={l} className={`lift-card${on ? ' on' : ''}`}>
-                        <span className="lift-name">Lift {l}</span>
-                        <label className="lift-h">
-                          <input aria-label={`Lift ${l} height (m)`} inputMode="decimal" placeholder={form.liftHeightM || '2'}
-                            value={perLift[l - 1] ?? ''} onChange={(e) => setLiftHeight(l - 1, e.target.value)} />
-                          <span>m</span>
-                        </label>
-                        <button className={`board-toggle${on ? ' on' : ''}`} aria-pressed={on}
-                          onClick={() => set('boardedLifts', on ? form.boardedLifts.filter((x) => x !== l) : [...form.boardedLifts, l].sort((a, b) => a - b))}>
-                          {on ? 'Boarded' : 'Unboarded'}
-                        </button>
-                      </div>
-                    );
-                  })}
-                  <div className="lift-card kicker"><span className="lift-name">Kicker</span><span className="hint">{form.kickerMm || '—'}mm, boxed handrail</span></div>
+          <button className="btn primary big" onClick={() => show('estimate')}>Continue to scaffold &amp; loadout {I.arrow}</button>
+        </main>
+      )}
+
+      {screen === 'estimate' && (
+        <main className="estimate">
+          <aside className="editor no-print">
+            <section>
+              <SectionHead index="01" title="Job" />
+              <div className="stack">
+                <Field label="Measurement units">
+                  <Segmented label="Length unit" value={form.lengthUnit} onChange={(u) => set('lengthUnit', u)} options={[{ value: 'ft', label: 'Feet (ft)' }, { value: 'm', label: 'Metres (m)' }]} />
+                </Field>
+                <Field label="Run length" hint={form.lengthUnit} help="Whole length, end to end of the boards.">
+                  <NumField label="Length" value={form.length} onChange={(v) => set('length', v)} min={0} unit={form.lengthUnit} />
+                </Field>
+                <div className="grid2">
+                  <div className="mini-card">
+                    <Field label="Outside boards" hint="boards"><NumField label="Outside boards" value={form.outsideBoards} onChange={(v) => set('outsideBoards', v)} min={1} max={8} /></Field>
+                    <p className="help">Between the standards. 4 = 38in.</p>
+                  </div>
+                  <div className="mini-card">
+                    <Field label="Inside boards" hint="boards"><NumField label="Inside boards" value={form.insideBoards} onChange={(v) => set('insideBoards', v)} min={0} max={6} /></Field>
+                    <p className="help">Towards the building, on the transom ends.</p>
+                  </div>
                 </div>
-              )}
+                <Field label="Gap to building" hint="mm" help="Over 225mm adds inside guardrails.">
+                  <NumField label="Gap to building (mm)" value={form.insideGapMm ?? ''} onChange={(v) => set('insideGapMm', v)} step={25} min={0} unit="mm" />
+                </Field>
+                <Field label="Inside guardrail (gap over 225mm)">
+                  <Segmented label="Inside guardrail" value={form.insideRailMethod ?? 'stop-ends'} onChange={(v) => set('insideRailMethod', v)}
+                    options={[{ value: 'stop-ends', label: 'Off stop ends' }, { value: 'base-out', label: 'Based out' }]} />
+                </Field>
+                <div className="row-between">
+                  <span className="field-label">Sheeted</span>
+                  <Switch label="Sheeted" checked={!!form.sheeted} onChange={(b) => set('sheeted', b)} />
+                </div>
+              </div>
+            </section>
 
-              <h2>Access &amp; edges</h2>
-              <div className="grid">
-                <Field label="Ladder position">
-                  <select value={form.ladder} onChange={(e) => set('ladder', e.target.value as FormState['ladder'])}>
+            <section>
+              <SectionHead index="02" title="Bays" right={g && <span className="mono-note">{g.bays.length} × {m(g.bays[0])}</span>} />
+              <div className="mini-card">
+                {g ? (
+                  <>
+                    <div className="baybar">{g.bays.map((b, i) => <div key={i} style={{ flexGrow: b }}>{m(b)}</div>)}</div>
+                    <p className="help strong">Automatic · max {m(g.maxBayMm)} · equal bays</p>
+                  </>
+                ) : <p className="help">Bays appear once the job is filled in.</p>}
+                <details className="sub">
+                  <summary>Overrides</summary>
+                  <div className="grid2">
+                    <Field label="Max bay" hint="m"><input inputMode="decimal" aria-label="Max bay (m)" value={form.maxBayM} onChange={(e) => set('maxBayM', e.target.value)} /></Field>
+                    <Field label="Width between rows" hint="mm"><input inputMode="numeric" aria-label="Width between rows (mm)" value={form.rowSpacingMm} onChange={(e) => set('rowSpacingMm', e.target.value)} /></Field>
+                  </div>
+                </details>
+              </div>
+            </section>
+
+            <section>
+              <SectionHead index="03" title="Lifts" right={g && <span className="mono-note">top {m(g.levelsMm[g.levelsMm.length - 1])}</span>} />
+              <div className="grid2">
+                <Field label="Number of lifts"><NumField label="Number of lifts" value={form.lifts} onChange={setLifts} min={0} max={20} /></Field>
+                <Field label="Kicker" hint="mm"><NumField label="Kicker height (mm)" value={form.kickerMm} onChange={(v) => set('kickerMm', v)} step={50} min={0} max={1000} unit="mm" /></Field>
+              </div>
+              <Field label="Default lift height" hint="m"><NumField label="Lift height (m)" value={form.liftHeightM} onChange={(v) => set('liftHeightM', v)} step={0.1} min={0.5} max={4} unit="m" /></Field>
+              <ul className="lifts">
+                {Array.from({ length: lifts }, (_, i) => i + 1).map((l) => {
+                  const on = form.boardedLifts.includes(l);
+                  return (
+                    <li key={l} className={cx('lift-card', on && 'on')}>
+                      <div className="lift-top">
+                        <span className="lift-name">Lift {l}</span>
+                        <span className="lift-state">{on ? 'Boarded' : 'Unboarded'}</span>
+                        <Switch label={`Lift ${l} boarded`} checked={on}
+                          onChange={(b) => set('boardedLifts', b ? [...form.boardedLifts, l].sort((a, c) => a - c) : form.boardedLifts.filter((x) => x !== l))} />
+                      </div>
+                      <Field label={l === 1 ? 'Height from kicker' : `Height from lift ${l - 1}`} hint="m">
+                        <NumField label={`Lift ${l} height (m)`} value={perLift[l - 1] ?? ''} placeholder={form.liftHeightM || '2'} onChange={(v) => setLiftHeight(l - 1, v)} step={0.1} min={0.5} max={4} unit="m" />
+                      </Field>
+                      {g && <p className="mono-note">Elevation from ground: {m(g.levelsMm[l])}</p>}
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+
+            <section>
+              <SectionHead index="04" title="Access & ties" />
+              <div className="stack">
+                <Field label="First ladder enters from">
+                  <select aria-label="Ladder position" value={form.ladder} onChange={(e) => set('ladder', e.target.value as FormState['ladder'])}>
                     <option value="">Choose…</option>
                     <option value="front-left">Front, left end</option>
                     <option value="front-right">Front, right end</option>
                     <option value="stop-end-left">Left stop end</option>
                     <option value="stop-end-right">Right stop end</option>
-                    <option value="internal">Internal (through hatch)</option>
+                    <option value="internal">Through lift (hatch)</option>
                     <option value="none">No ladder</option>
                   </select>
                 </Field>
-                <Field label="Gap to building (mm)" hint="Over 225mm adds inside guardrails">
-                  <input inputMode="numeric" value={form.insideGapMm ?? ''} onChange={(e) => set('insideGapMm', e.target.value)} />
-                </Field>
-                <Field label="Inside guardrail" hint="Used when the gap is over 225mm">
-                  <select value={form.insideRailMethod ?? 'stop-ends'} onChange={(e) => set('insideRailMethod', e.target.value as FormState['insideRailMethod'])}>
-                    <option value="stop-ends">Off each stop end</option>
-                    <option value="base-out">Based out, fixed to inside standards</option>
-                  </select>
-                </Field>
-                <Field label="Ties" hint="Blank = estimated anchor ties">
-                  <input inputMode="numeric" value={form.ties} onChange={(e) => set('ties', e.target.value)} />
-                </Field>
-                <label className="switch wide-check">
-                  <input type="checkbox" checked={!!form.sheeted} onChange={(e) => set('sheeted', e.target.checked)} />
-                  <span>Sheeted</span>
-                </label>
+                <p className="help">One gate and a halo at the first ladder; hatches above, alternating ends.</p>
+                <Field label="Ties" hint="blank = estimate"><NumField label="Ties" value={form.ties} onChange={(v) => set('ties', v)} min={0} /></Field>
               </div>
+            </section>
 
-              <details className="extras">
-                <summary>Overrides</summary>
-                <div className="grid">
-                  <Field label="Width between rows (mm)" hint="Optional"><input inputMode="numeric" value={form.rowSpacingMm} onChange={(e) => set('rowSpacingMm', e.target.value)} /></Field>
-                  <Field label="Max bay (m)" hint="Optional"><input inputMode="decimal" value={form.maxBayM} onChange={(e) => set('maxBayM', e.target.value)} /></Field>
-                </div>
-              </details>
-
-              <details className="extras">
+            <section>
+              <details className="mini-card">
                 <summary>Additional equipment</summary>
-                <div className="grid">
+                <div className="grid2">
                   {EXTRA_ITEMS.map((name) => (
-                    <Field key={name} label={name}>
-                      <input inputMode="numeric" value={form.extras[name] ?? ''} onChange={(e) => set('extras', { ...form.extras, [name]: e.target.value })} />
-                    </Field>
+                    <Field key={name} label={name}><input inputMode="numeric" value={form.extras[name] ?? ''} onChange={(e) => set('extras', { ...form.extras, [name]: e.target.value })} /></Field>
                   ))}
                 </div>
               </details>
+              <button className="btn" onClick={() => setForm((f) => taughtSetup(f))}>Fill taught set-up</button>
+              <p className="help">Fills any blank: general purpose, 4 + 2 boards, 200mm kicker, 2m lifts, front ladder.</p>
+            </section>
+          </aside>
 
-              <div className="actions">
-                <button className="btn" onClick={() => setForm((f) => taughtSetup(f))}>Fill taught set-up</button>
-                <span className="hint">Fills any blank: general purpose, 4 + 2 boards, 200mm kicker, 2m lifts, front ladder.</span>
-              </div>
-            </>
-          )}
-        </section>
+          <div className="results" aria-label="Gear list output">
+            <div className="job-title">
+              <h1>{form.jobName || 'Untitled job'}</h1>
+              <p className="mono-note">{[form.reference, form.customer].filter(Boolean).join(' · ') || 'No reference or customer yet'}</p>
+              {form.address && <p className="site"><strong>Site:</strong> {form.address}</p>}
+            </div>
 
-        <section className="out" aria-label="Gear list output">
-          <div className="out-head">
-            <h2>Loadout</h2>
-            <label className="switch">
-              <input type="checkbox" checked={loading} onChange={(e) => setLoading(e.target.checked)} />
-              <span>Loading quantities (round up to 5)</span>
-            </label>
+            {!input && <p className="empty grid-paper"><span className="hazard bar" />Fill in {missing.join(', ')} to see the loadout.</p>}
+            {result && !result.ok && <ul className="errors">{result.errors.map((e) => <li key={e}>{e}</li>)}</ul>}
+
+            {result?.ok && g && (
+              <>
+                <div className="stats">
+                  <div><span className="stat-l">Bays</span><span className="stat-v">{g.bays.length}</span></div>
+                  <div><span className="stat-l">Standards</span><span className="stat-v">{g.pairX.length * 2}</span></div>
+                  <div><span className="stat-l">Lifts</span><span className="stat-v">{g.levelsMm.length - 1}</span></div>
+                  <div><span className="stat-l">To top rail</span><span className="stat-v">{m(g.fullHeightRequiredMm)}</span></div>
+                </div>
+                <p className="mono-note">Rows {g.rowSpacingMm}mm apart · lift levels {g.levelsMm.map(m).join(', ')} · boarded lifts {g.boardedLifts.join(', ') || 'none'}</p>
+
+                {issues.length > 0 && (
+                  <details className="issues" open>
+                    <summary><strong>Check before loading</strong> <span className="mono-note">({issues.length})</span></summary>
+                    <ul>
+                      {issues.map((f) => (
+                        <li key={f.message} className={f.level}>{f.level === 'unsupported' ? 'Not calculated: ' : ''}{f.message} {f.questionId && <span className="qref">{f.questionId}</span>}</li>
+                      ))}
+                    </ul>
+                  </details>
+                )}
+
+                <nav className="out-tabs no-print">
+                  <button className={outTab === 'loadout' ? 'on' : ''} onClick={() => setOutTab('loadout')}>Loadout</button>
+                  <button className={outTab === 'notes' ? 'on' : ''} onClick={() => setOutTab('notes')}>Notes &amp; rules <span className="count">{notes.length}</span></button>
+                </nav>
+                {outTab === 'loadout' && <Loadout result={result} loading={loading} setLoading={setLoading} />}
+                {outTab === 'notes' && (
+                  <ul className="notes-list">
+                    {notes.map((f) => <li key={f.message}>{f.message} {f.questionId && <span className="qref">{f.questionId}</span>}</li>)}
+                  </ul>
+                )}
+              </>
+            )}
+            <footer>{DISCLAIMER} Job data stays in this browser only.</footer>
           </div>
-          {!input && <p className="empty">Fill in {missing.join(', ')} to see the gear list.</p>}
-          {result && !result.ok && <ul className="errors">{result.errors.map((e) => <li key={e}>{e}</li>)}</ul>}
-          {result?.ok && <Results result={result} loading={loading} />}
-        </section>
-      </main>
-
-      <footer>Scaffmate gives an estimate, not a structural design. It does not confirm TG20 or SG4 compliance.</footer>
+        </main>
+      )}
     </div>
   );
 }
