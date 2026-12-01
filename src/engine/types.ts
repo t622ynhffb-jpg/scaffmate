@@ -84,7 +84,7 @@ export type ComponentRole =
   | 'toe-board-clip'
   // equipment
   | 'base-plate'
-  | 'sole-board'
+  | 'sole-board' | 'ladder-sole-board'
   | 'ladder'
   | 'ladder-gate'
   | 'ladder-hatch'

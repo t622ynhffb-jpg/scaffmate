@@ -354,7 +354,10 @@ export function calculate(input: JobInput, overrides: Partial<Params> = {}): Cal
     flag({ level: 'info', ruleId: 'K4-boxed-handrail',
       message: 'Kicker boxed handrail = the base-lift guardrail (SG4:22 p35), protecting people on the ground: 2 longitudinal + 2 stop-end tubes, a double at each standard.' });
   }
-  flag({ level: 'info', ruleId: 'H6-kicker-intermediate', questionId: 'Q2', message: 'Intermediate kicker handrails are not calculated yet: when do they go in?' });
+  flag({ level: 'info', ruleId: 'H6-kicker-intermediate', message: 'No intermediate handrail at the kicker: the boxed handrail blocks you, and lift 1\'s guardrails go in first as the advance guardrail, fitted from scaff steps (owner).' });
+  if (input.lifts >= 1 && P.scaffStepsPerJob > 0 && !(input.extras ?? []).some((x) => /scaff(old)? steps/i.test(x.name) && x.qty > 0))
+    add({ kind: 'equipment', role: 'extra', name: 'Scaffold steps', qty: P.scaffStepsPerJob, position: {}, ruleId: 'H6b-scaff-steps',
+      reason: `${P.scaffStepsPerJob} set of scaff steps to fit the advance guardrail from below after the kicker lift (owner). One set is an assumption.` });
 
   // ---- 13 (planned first, used by 9–11). Access plan -------------------------
   const landing = boarded[0];
@@ -483,6 +486,7 @@ export function calculate(input: JobInput, overrides: Partial<Params> = {}): Cal
       ? Array.from({ length: Math.min(P.hatchBoardsPerHatch, nPos) }, (_, k) => Math.max(1, input.outsideBoards - k))
       : [];
     const hatchBoardIds: string[] = [];
+    const shortDeck: { id: string; ft: number }[] = [];
     for (let pos = 1; pos <= nPos; pos++) {
       const where = pos <= input.outsideBoards ? `outside platform position ${pos}` : `inside board ${pos - input.outsideBoards}`;
       segments.forEach((seg, k) => {
@@ -492,14 +496,23 @@ export function calculate(input: JobInput, overrides: Partial<Params> = {}): Cal
             reason: `Lift ${lift} ladder hatch (${hEnd} end): replaces a ${fmtFt(seg.ft)} board at ${where} with ${fmtFt(shortFt)}, leaving a ${P.hatchOpeningFt}ft opening.` });
           hatchBoardIds.push(id);
         } else {
-          add({ kind: 'board', role: 'platform-board', stockFt: seg.ft, lengthMm: ftToMm(seg.ft), requiredMm: L,
+          const pid = add({ kind: 'board', role: 'platform-board', stockFt: seg.ft, lengthMm: ftToMm(seg.ft), requiredMm: L,
             position: { lift, boardPos: pos, xMm: seg.start }, ruleId: 'B4-platform-boards',
             reason: `Lift ${lift} ${where}: board run of ${fmtM(L)} → ${fmtRun(boardSel.pieces)}.` });
+          if (seg.ft < P.brcBoardsBelowFt) shortDeck.push({ id: pid, ft: seg.ft });
         }
       });
     }
-    for (let k = 0; k + 1 < hatchBoardIds.length; k += 2)
-      fit('brc', [hatchBoardIds[k], hatchBoardIds[k + 1]], 'B8-brc', `Lift ${lift}: one BRC for the pair of shortened hatch boards.`, { lift, end: hEnd });
+    // BRCs (B8, owner): 1 for every 2 platform boards shorter than 13ft; 13ft boards need none.
+    // Hatch boards are paired with each other first, then the other short boards.
+    const brcBoards = [...hatchBoardIds.map((id) => ({ id, ft: shortFt ?? 0, hatch: true })), ...shortDeck.map((b) => ({ ...b, hatch: false }))]
+      .filter((b) => b.ft < P.brcBoardsBelowFt);
+    for (let k = 0; k < brcBoards.length; k += P.boardsPerBrc) {
+      const grp = brcBoards.slice(k, k + P.boardsPerBrc);
+      fit('brc', grp.map((b) => b.id), 'B8-brc',
+        `Lift ${lift}: one BRC per ${P.boardsPerBrc} boards shorter than ${P.brcBoardsBelowFt}ft (${brcBoards.length} on this lift: ${brcBoards.map((b) => fmtFt(b.ft) + (b.hatch ? ' hatch' : '')).join(', ')}).`,
+        { lift, ...(grp.every((b) => b.hatch) ? { end: hEnd } : {}) });
+    }
     if (hatchHere && shortFt !== undefined)
       add({ kind: 'equipment', role: 'ladder-hatch', position: { lift, end: hEnd }, ruleId: 'A8-hatch-unit',
         reason: `Lift ${lift}: ladder hatch opening at the ${hEnd} end for the ladder from below.` });
@@ -614,12 +627,12 @@ export function calculate(input: JobInput, overrides: Partial<Params> = {}): Cal
         addDropper(`at the ${end} stop end (toe board ${fmtM(insideWidth)} past the inside standard)`, stopRails[end]!, [stopToe[end]!], { lift, end });
     }
 
-    // Toe-board clips (B9, owner): 1 for every 2 toe boards shorter than 13ft.
-    const shortToes = [...toePieces.map((t) => ({ id: t.id, ft: t.ft })), ...(['left', 'right'] as const).filter((e) => stopToe[e]).map((e) => ({ id: stopToe[e]!, ft: stopEndBoardFt }))]
-      .filter((t) => t.ft < P.toeBoardClipBelowFt);
-    for (let k = 0; k < shortToes.length; k += P.toeBoardsPerClip)
-      fit('toe-board-clip', shortToes.slice(k, k + P.toeBoardsPerClip).map((t) => t.id), 'B9-toe-board-clips',
-        `Lift ${lift}: one toe-board clip per ${P.toeBoardsPerClip} toe boards under ${P.toeBoardClipBelowFt}ft (${shortToes.length} here: ${shortToes.map((t) => fmtFt(t.ft)).join(', ')}).`, { lift });
+    // Toe-board clips (B9, owner): 2 on every toe board, any size.
+    const allToes = [...toePieces.map((t) => ({ id: t.id, ft: t.ft })), ...(['left', 'right'] as const).filter((e) => stopToe[e]).map((e) => ({ id: stopToe[e]!, ft: stopEndBoardFt }))];
+    for (const t of allToes)
+      for (let k = 0; k < P.clipsPerToeBoard; k++)
+        fit('toe-board-clip', [t.id], 'B9-toe-board-clips',
+          `Lift ${lift}: ${P.clipsPerToeBoard} toe-board clips on every toe board, any size (this ${fmtFt(t.ft)} toe board).`, { lift });
 
     // Inside guardrail (H5) when the gap to the building is over 225mm
     let insideRailsHere = false;
@@ -643,47 +656,78 @@ export function calculate(input: JobInput, overrides: Partial<Params> = {}): Cal
       }
     }
 
-    // Ladder top at this landing: halo + inside handrail behind the ladder (A9, A10, owner photos)
+    // Ladder top at this landing: halo set out from the ladder position (A9), and behind the ladder
+    // 2 inside handrails + a little sole board + a dropper (A10, owner).
     if (frontOpening || stopEndOpen) {
       const end = groundEnd;
+      const endI = end === 'left' ? 0 : nPairs - 1;
       const haloPos = { lift, end, row: 'outside' as Row };
-      const front = tubeFor(openingMm + 2 * P.haloSideClearanceMm);
-      const ret = tubeFor(P.haloDepthMm + 2 * P.transomProjectionMm);
+      const where = frontOpening ? `front, ${end} end` : `${end} stop end`;
+      // Front ladder: front tube parallel to the face across the ladder. Stop-end ladder: front tube across
+      // the stop end, reaching both end standards (returns fix to the outside and inside end standard).
+      const frontReq = frontOpening
+        ? openingMm + 2 * P.haloSideClearanceMm
+        : Math.max(openingMm + 2 * P.haloSideClearanceMm, rowSpacing + 2 * P.transomProjectionMm);
+      const retReq = P.haloDepthMm + 2 * P.transomProjectionMm;
+      const front = tubeFor(frontReq);
+      const ret = tubeFor(retReq);
       const haloIds: Record<string, string> = {};
       for (const h of ['main', 'intermediate'] as const) {
         for (const part of ['return-a', 'front', 'return-b'] as const) {
           const t = part === 'front' ? front : ret;
-          const req = part === 'front' ? openingMm + 2 * P.haloSideClearanceMm : P.haloDepthMm + 2 * P.transomProjectionMm;
+          const req = part === 'front' ? frontReq : retReq;
+          const what = part === 'front'
+            ? frontOpening
+              ? `front tube parallel to the face, across the ladder (${P.ladderOpeningFt}ft opening + ${P.haloSideClearanceMm}mm each side)`
+              : `front tube across the stop end, reaching both end standards (larger of ${P.ladderOpeningFt}ft opening + ${P.haloSideClearanceMm}mm each side and ${rowSpacing}mm row spacing + ${P.transomProjectionMm}mm each end)`
+            : `return out round the ladder (${P.haloDepthMm}mm out + ${P.transomProjectionMm}mm each end)`;
           haloIds[`${h}-${part}`] = add({ kind: 'tube', role: 'halo-rail', stockFt: t.ft, lengthMm: t.mm, buttIn: t.buttIn, requiredMm: req, position: { ...haloPos, note: `${h} ${part}` }, ruleId: 'A9-halo',
-            reason: `Lift ${lift} ladder halo, ${h} guardrail height, ${part === 'front' ? `front tube across the ladder (${P.ladderOpeningFt}ft opening + ${P.haloSideClearanceMm}mm each side)` : `return round the ladder (${P.haloDepthMm}mm out + ${P.transomProjectionMm}mm each end)`}: ${fmtM(req)} → ${t.label}${t.buttIn ? ' (butt: shorter than any stock tube, cut to size)' : ''}.` });
+            reason: `Lift ${lift} ladder halo (ladder at the ${where}), ${h} guardrail height, ${what}: ${fmtM(req)} → ${t.label}${t.buttIn ? ' (butt: shorter than any stock tube, cut to size)' : ''}.` });
         }
-        const railAtEdge = frontOpening ? outsideRailAt(frontEnd === 'left' ? railFrom : railTo - 1)[h === 'main' ? 0 : 1] : standardAt('inside', end === 'left' ? 0 : nPairs - 1, z + P.handrailAllowanceMm / 2);
-        const endStd = standardAt('outside', end === 'left' ? 0 : nPairs - 1, z + P.handrailAllowanceMm / 2); // outside end standard
+        const zh = z + P.handrailAllowanceMm / 2;
+        const aTarget = standardAt('outside', endI, zh);
+        const bTarget = frontOpening ? outsideRailAt(frontEnd === 'left' ? railFrom : railTo - 1)[h === 'main' ? 0 : 1] : standardAt('inside', endI, zh);
         const conns: [string, string, string][] = [
-          [haloIds[`${h}-return-a`], endStd, 'return to the end standard'],
+          [haloIds[`${h}-return-a`], aTarget, 'return to the outside end standard'],
           [haloIds[`${h}-return-a`], haloIds[`${h}-front`], 'front to return (corner)'],
           [haloIds[`${h}-front`], haloIds[`${h}-return-b`], 'front to return (corner)'],
-          [haloIds[`${h}-return-b`], railAtEdge, frontOpening ? 'return to the guardrail at the opening edge' : 'return to the inside stop-end standard'],
+          [haloIds[`${h}-return-b`], bTarget, frontOpening ? 'return to the outside guardrail at the opening edge' : 'return to the inside end standard'],
         ];
-        for (const [x, y, what] of conns) fit('double', [x, y], 'A9-halo', `Lift ${lift} halo (${h}): ${what}.`, haloPos);
+        for (const [x, y, what] of conns) fit('double', [x, y], 'A9-halo', `Lift ${lift} halo (${h}, ladder at the ${where}): ${what}.`, haloPos);
       }
+      let behind = '';
       if (input.insideBoards > 0) {
         if (insideRailsHere)
-          flag({ level: 'info', ruleId: 'A10-ladder-inside-rail', questionId: 'Q1', message: `Lift ${lift}: the inside guardrail already covers the gap behind the ladder, so no separate short inside handrail.` });
+          flag({ level: 'info', ruleId: 'A10-ladder-inside-rail', message: `Lift ${lift}: the full inside guardrail (main + intermediate) already covers the gap behind the ladder, so no separate short inside handrails.` });
         else {
           const req = openingMm + P.ladderInsideRailClearanceMm;
           const t = tubeFor(req);
-          const id = add({ kind: 'tube', role: 'inside-handrail', stockFt: t.ft, lengthMm: t.mm, buttIn: t.buttIn, requiredMm: req, position: { lift, end, row: 'inside' }, ruleId: 'A10-ladder-inside-rail',
-            reason: `Lift ${lift}: short inside handrail covering the gap behind the ladder over the ${input.insideBoards} inside board(s): ${fmtM(req)} → ${t.label}.` });
           const stop = stopRails[end];
-          fit('double', [id, stop ? stop[0] : standardAt('inside', end === 'left' ? 0 : nPairs - 1, z + P.handrailAllowanceMm / 2)], 'A10-ladder-inside-rail',
-            `Lift ${lift} inside handrail behind the ladder: to the ${stop ? 'stop-end guardrail' : 'inside stop-end standard'}.`, { lift, end, row: 'inside' });
-          fit('double', [id, standardAt('inside', end === 'left' ? Math.min(1, nPairs - 1) : Math.max(nPairs - 2, 0), z + P.handrailAllowanceMm / 2)], 'A10-ladder-inside-rail',
-            `Lift ${lift} inside handrail behind the ladder: second fixing.`, { lift, end, row: 'inside' });
+          const zh = z + P.handrailAllowanceMm / 2;
+          const railIds: string[] = [];
+          (['main', 'intermediate'] as const).forEach((h, k) => {
+            const id = add({ kind: 'tube', role: k === 0 ? 'inside-handrail' : 'inside-intermediate-handrail', stockFt: t.ft, lengthMm: t.mm, buttIn: t.buttIn, requiredMm: req,
+              position: { lift, end, row: 'inside' }, ruleId: 'A10-ladder-inside-rail',
+              reason: `Lift ${lift}: ${h} inside handrail behind the ladder over the ${input.insideBoards} inside board(s) (owner: always 2 handrails): ladder opening + ${P.ladderInsideRailClearanceMm}mm = ${fmtM(req)} → ${t.label}.` });
+            railIds.push(id);
+            fit('double', [id, stop ? stop[k] : standardAt('inside', endI, zh)], 'A10-ladder-inside-rail',
+              `Lift ${lift} ${h} inside handrail behind the ladder: to the ${stop ? `stop-end ${h} guardrail` : 'inside stop-end standard'}.`, { lift, end, row: 'inside' });
+            fit('double', [id, standardAt('inside', end === 'left' ? Math.min(1, nPairs - 1) : Math.max(nPairs - 2, 0), zh)], 'A10-ladder-inside-rail',
+              `Lift ${lift} ${h} inside handrail behind the ladder: second fixing (far end, to confirm).`, { lift, end, row: 'inside' });
+          });
+          const sole = add({ kind: 'equipment', role: 'ladder-sole-board', position: { lift, end, row: 'inside' }, ruleId: 'A10-ladder-inside-rail',
+            reason: `Lift ${lift}: little sole board behind the ladder, used as the toe board at the inside edge (owner).` });
+          const did = add({ kind: 'tube', role: 'dropper', stockFt: P.dropperTubeFt, lengthMm: ftToMm(P.dropperTubeFt), position: { lift, end, row: 'inside' }, ruleId: 'A10-ladder-inside-rail',
+            reason: `Lift ${lift}: dropper behind the ladder holding the little sole board (owner: ${P.dropperTubeFt}ft tube, 2 doubles, 1 wrap).` });
+          for (const r of railIds) fit('double', [did, r], 'A10-ladder-inside-rail', `Lift ${lift} dropper behind the ladder to an inside handrail.`, { lift, end, row: 'inside' });
+          fit('wrap', [did, sole], 'A10-ladder-inside-rail', `Lift ${lift} dropper behind the ladder: wrap for the little sole board.`, { lift, end, row: 'inside' });
+          behind = `; behind the ladder: 2 × ${t.label} inside handrails with 4 doubles, 1 little sole board, 1 dropper (${P.dropperTubeFt}ft, 2 doubles, 1 wrap)`;
         }
       }
       flag({ level: 'warning', ruleId: 'A9-halo', questionId: 'Q1',
-        message: `Ladder halo at lift ${lift} read from your photos: 6 tubes (2 × ${front.label} front, 4 × ${ret.label} returns) and 8 doubles${input.insideBoards > 0 && !insideRailsHere ? `, plus a ${tubeFor(openingMm + P.ladderInsideRailClearanceMm).label} inside handrail behind the ladder with 2 doubles` : ''}. Please check.` });
+        message: `Ladder halo at lift ${lift}, set out for the ladder at the ${where}: 6 tubes (2 × ${front.label} front${frontOpening ? ' parallel to the face' : ' across the stop end'}, 4 × ${ret.label} returns) and 8 doubles${behind}. Please check the halo for this ladder position.` });
+    } else if (isLanding && ladder === 'internal') {
+      flag({ level: 'info', ruleId: 'A9-halo', message: `Lift ${lift}: through-lift ladder comes up through a hatch, so no halo (hatch only, no extra handrail).` });
     }
   }
 
@@ -831,6 +875,7 @@ export function calculate(input: JobInput, overrides: Partial<Params> = {}): Cal
   const wallGap = input.insideGapMm ?? P.assumedWallGapMm;
   const tieReq = P.transomProjectionMm + rowSpacing + insideWidth + wallGap;
   const tieTube = shortestStock(tieReq, tubeStock);
+  const usedTieTransoms = new Set<string>();
   for (let k = 0; k < nTies; k++) {
     const slot = tieSlots[k % tieSlots.length];
     const pos: Position = { lift: slot.lift, pair: slot.i + 1, xMm: pairX[slot.i], zMm: levels[slot.lift] };
@@ -838,10 +883,23 @@ export function calculate(input: JobInput, overrides: Partial<Params> = {}): Cal
     add({ kind: 'equipment', role: 'tie', position: pos, ruleId: 'T2-anchor-tie',
       reason: `Anchor tie (rawl plug/anchor into the wall): ${where}.` });
     if (tieTube === undefined) continue;
-    const id = add({ kind: 'tube', role: 'tie-tube', stockFt: tieTube, lengthMm: ftToMm(tieTube), requiredMm: tieReq, position: pos, ruleId: 'T2-anchor-tie',
-      reason: `Tie tube, ${where}: ${P.transomProjectionMm}mm outside + ${rowSpacing}mm between rows + ${input.insideBoards} inside boards + ${wallGap}mm to the wall${input.insideGapMm === undefined ? ' (gap not entered: assumed)' : ''} = ${fmtM(tieReq)} → ${fmtFt(tieTube)}.` });
-    for (const row of ['outside', 'inside'] as Row[])
-      fit('double', [id, pieceAt(ledgers[slot.lift][row], pairX[slot.i])], 'T2-anchor-tie', `Tie tube to the ${row} ledger (${where}).`, { ...pos, row });
+    const reach = `${P.transomProjectionMm}mm outside + ${rowSpacing}mm between rows + ${input.insideBoards} inside boards + ${wallGap}mm to the wall${input.insideGapMm === undefined ? ' (gap not entered: assumed)' : ''} = ${fmtM(tieReq)}`;
+    // The tie uses the structural transom already at this lift and pair (owner: "a structural transom on doubles").
+    const tr = components.find((c) => c.role === 'structural-transom' && c.position.lift === slot.lift && c.position.pair === slot.i + 1 && !usedTieTransoms.has(c.id));
+    if (tr) {
+      usedTieTransoms.add(tr.id);
+      if ((tr.stockFt ?? 0) < tieTube) {
+        const was = tr.stockFt!;
+        tr.stockFt = tieTube; tr.lengthMm = ftToMm(tieTube); tr.requiredMm = tieReq; tr.ruleId = 'T2-anchor-tie';
+        tr.reason = `Lift ${slot.lift} structural transom at pair ${slot.i + 1} also takes the anchor tie (${where}), so it reaches the wall: ${reach} → ${fmtFt(tieTube)} (instead of ${fmtFt(was)}). Same two doubles to the standards.`;
+      }
+    } else {
+      // more ties entered than transom positions: this tie needs its own structural transom on doubles
+      const id = add({ kind: 'tube', role: 'tie-tube', stockFt: tieTube, lengthMm: ftToMm(tieTube), requiredMm: tieReq, position: pos, ruleId: 'T2-anchor-tie',
+        reason: `Extra tie transom (structural, on doubles), ${where}: the structural transom here already takes a tie. ${reach} → ${fmtFt(tieTube)}.` });
+      for (const row of ['outside', 'inside'] as Row[])
+        fit('double', [id, standardAt(row, slot.i, levels[slot.lift] - 100)], 'T2-anchor-tie', `Extra tie transom to the ${row} standard under the ledger (${where}).`, { ...pos, row });
+    }
   }
   if (tieTube === undefined && nTies > 0)
     flag({ level: 'unsupported', ruleId: 'T2-anchor-tie', message: `Tie tube needs ${fmtM(tieReq)}: longer than any stock tube.` });
@@ -849,12 +907,12 @@ export function calculate(input: JobInput, overrides: Partial<Params> = {}): Cal
     message: `Ties: ${input.ties ? `${input.ties} as entered` : `${tieEstimate} anchor ties at lifts ${tieLifts.join(', ')} × pairs ${bracedPairs.map((i) => i + 1).join(', ')} (estimated from public minimums)`}. The tie pattern must come from the compliance sheet or a design (sheeting, netting, height and exposure change it).` });
   if (nTies > 0)
     flag({ level: 'info', ruleId: 'T2-anchor-tie', questionId: 'Q3',
-      message: `Each anchor tie: 1 anchor, 1 ${tieTube ?? '?'}ft tie tube, 2 doubles to the ledgers. Check: separate tie tube or the structural transom made longer, and how the anchor grips the tube.` });
+      message: `Each anchor tie: 1 anchor on the structural transom at that lift and pair, made at least ${tieTube ?? '?'}ft so it reaches the wall, on its own doubles (under the ledgers or off the uprights). No separate tie tube.` });
   if (input.insideGapMm === undefined) {
     flag({ level: 'info', ruleId: 'H5-inside-guardrail',
-      message: `Gap to the building not entered: no inside guardrail added (needed over ${P.insideGapLimitMm}mm, SG4:22 p15). Tie tubes assume a ${P.assumedWallGapMm}mm gap.` });
+      message: `Gap to the building not entered: no inside guardrail added (needed over ${P.insideGapLimitMm}mm, SG4:22 p15). Tie transoms assume a ${P.assumedWallGapMm}mm gap.` });
   } else if (gapOver) {
-    flag({ level: 'info', ruleId: 'H5-inside-guardrail', questionId: input.insideBoards > 0 && !railsOnInsideStandards ? 'Q5' : undefined,
+    flag({ level: 'info', ruleId: 'H5-inside-guardrail', 
       message: railsOnInsideStandards
         ? `Gap ${input.insideGapMm}mm (over ${P.insideGapLimitMm}mm): inside guardrails fixed to the inside standards at every lift; intermediate inside standards go full height.`
         : `Gap ${input.insideGapMm}mm (over ${P.insideGapLimitMm}mm): inside guardrails along the inside boards, fixed off each stop end; single inside guardrail on unboarded lifts.` });

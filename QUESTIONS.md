@@ -1,36 +1,42 @@
 # Scaffmate: open questions for the owner
 
-Updated 1 December 2026. Your answers to the last 14 questions, and to the reworded 8 and 9, are now
-built in as confirmed rules. Until each item below is answered, the app uses the default shown
-and marks those lines.
+Updated 1 December 2026. Built in as confirmed rules since the last list:
+- The halo follows the ladder position.
+- Always 2 handrails behind the ladder, plus a little sole board and a dropper.
+- Gate at the ground ladder.
+- Hatch: 2 cut boards and 1 BRC, no extra handrail.
+- No intermediate handrail at the kicker lift; the advance guardrail goes in from scaff steps.
+- Ties go on a structural transom on doubles.
+- 2 toe-board clips on every toe board.
+- 1 BRC per 2 boards shorter than 13ft.
 
-**Q1. Ladder halo, from your photos: are these counts right?**
-At a front or stop-end ladder, on the landing lift:
-- Halo: main and intermediate height, each with 1 front tube across the ladder (4ft) and 2 short
-  returns round it (28in butts). That's 6 tubes and 8 doubles per halo.
-- Gate: 1 self-closing gate in the opening.
-- Small inside handrail behind the ladder (when there are inside boards): one 4ft tube, 2 doubles.
-- Hatches up top: hatch boards + BRC only, no extra handrail.
-- Ladder from the ground: 8ft support tube, 2 doubles.
-Wrong anywhere? E.g. do the returns go to the ladder side or a post, single or doubles, how far out?
+Until each item below is answered, the app uses the default shown and marks those lines.
 
-**Q2. Intermediate kicker handrails: when do they go in?**
-Your answer "while you're stood on the ground" confirmed the boxed handrail. The app still doesn't
-know when you add an intermediate one at the kicker.
+**Q1. Halo for each ladder position: are these right?**
+- **Ladder at the front (left or right end):**
+  - The front tube runs along the face, across the ladder: 4ft.
+  - The 2 returns come back to the guardrail: 28in butts.
+  - Done at main and middle rail height, so 6 tubes and 8 doubles.
+- **Ladder at a stop end:**
+  - The front tube runs across the stop end and reaches both end uprights. That's 4ft on a 4-board job, longer on wider ones.
+  - The returns fix to the outside and inside end uprights.
+- **Ladder through the lift (hatch):** no halo.
+- **Behind the ladder** (when there are inside boards):
+  - A main and a middle inside handrail, 4ft each, with 2 doubles each.
+  - 1 little sole board as the toe board.
+  - 1 dropper: a 5ft tube with 2 doubles and 1 wrap.
+  - Where does the far end of those two short handrails fix?
 
-**Q3. Anchor ties.** The app lists per tie: 1 anchor, 1 tie tube (6ft on a 4+2 job, reaching the
-wall), 2 doubles to the ledgers. Is the tie tube a separate tube, or is it the structural transom
-made longer? And what fixes the anchor to the tube?
+**Q2. Scaff steps.** The app adds 1 set per job for putting the advance handrail in. Is 1 set right?
+If you type your own number under Additional equipment, yours is used.
 
-**Q4. Toe-board clips.** Read as: on each lift, count the toe boards under 13ft, 1 clip per 2.
-(26ft one lift: 10ft front toe board + two 5ft stop-end toe boards = 3 → 2 clips.) Right, or did you
-mean platform boards too?
-
-**Q5. Inside handrail off the stop ends.** On a long run (e.g. 26ft = 21 + 5 with a sleeve) is it
-only fixed at each stop end, or do you support it in between? Inside toe board as well?
+**Q3. Ties.** The app treats each tie as an anchor on the structural transom that's already at that
+lift and upright, made long enough to reach the wall (6ft on a 4+2 job), on its own doubles. So there's
+no extra tube. Is that right, or do you put in an extra transom just for the tie?
 
 ## Lower priority
-- Ladder sizes: 3, 4, 5, 6, 7, 8m. Anything else?
-- Boards: still 3, 5, 6, 8, 10, 13ft (your list "3/4/5/6/8/10/13/16/21" was taken as tubes). 4ft boards?
-- Rakers (more than 3 inside boards): flagged only.
-- Corners, returns, sleeve vs spigot joints, Oxford towers: not done yet.
+- **Ladder sizes:** 3, 4, 5, 6, 7 and 8m. Anything else?
+- **Boards:** still 3, 5, 6, 8, 10 and 13ft (your "3/4/5/6/8/10/13/16/21" was taken as tubes). Do you use 4ft boards?
+- **Rakers** (more than 3 inside boards): flagged only.
+- **Not done yet:** corners, returns, sleeve vs spigot joints, Oxford towers.
+- **Inside handrail on long runs** (gap over 225mm): set aside for now. It will come back with a drawing.

@@ -17,6 +17,7 @@ const FITTING_NAMES: Record<string, string> = {
 const EQUIPMENT: Record<string, { category: GearLine['category']; item: string }> = {
   'base-plate': { category: 'Base plates & sole boards', item: 'Base plates' },
   'sole-board': { category: 'Base plates & sole boards', item: 'Sole boards' },
+  'ladder-sole-board': { category: 'Base plates & sole boards', item: 'Little sole board (toe board behind the ladder)' },
   ladder: { category: 'Access', item: 'Ladder' },
   'ladder-gate': { category: 'Access', item: 'Ladder gates' },
   'ladder-hatch': { category: 'Access', item: 'Ladder hatch openings' },

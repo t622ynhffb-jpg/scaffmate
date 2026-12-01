@@ -63,7 +63,9 @@ describe('26ft independent, one boarded lift (§6, §8, §12, §14, §22)', () =
     expect(r.flags.some((f) => /kicker board/i.test(f.message))).toBe(false);
   });
   it('uses 5ft structural transoms for 38in rows with two inside boards (§9)', () => {
-    expect(sizes(ofRole(r, 'structural-transom'))).toEqual({ 5: 10 });
+    // OWNER RULE CHANGE (1 Dec 2026, ties): the transoms that take an anchor tie are made long enough to reach the wall.
+    expect(sizes(ofRole(r, 'structural-transom').filter((c) => c.ruleId !== 'T2-anchor-tie'))).toEqual({ 5: 7 });
+    expect(sizes(ofRole(r, 'structural-transom').filter((c) => c.ruleId === 'T2-anchor-tie'))).toEqual({ 6: 3 });
   });
 });
 
@@ -92,7 +94,9 @@ describe('13ft independent, three boarded lifts (§20)', () => {
   it('each boarded lift: two 13ft ledgers, three 5ft structural transoms, five 5ft board-support transoms', () => {
     for (const lift of [1, 2, 3]) {
       expect(sizes(ofRole(r, 'ledger', lift))).toEqual({ 13: 2 });
-      expect(sizes(ofRole(r, 'structural-transom', lift))).toEqual({ 5: 3 });
+      // OWNER RULE CHANGE (ties): tie-bearing transoms are lengthened; the rest stay 5ft.
+      expect(sizes(ofRole(r, 'structural-transom', lift).filter((c) => c.ruleId !== 'T2-anchor-tie'))).toEqual({ 5: 3 - ofRole(r, 'tie', lift).length });
+      expect(ofRole(r, 'structural-transom', lift)).toHaveLength(3);
       expect(sizes(ofRole(r, 'board-transom', lift))).toEqual({ 5: 5 });
     }
   });
@@ -110,7 +114,7 @@ describe('13ft independent, three boarded lifts (§20)', () => {
     expect(ofRole(r, 'stop-end-handrail', 1).length + ofRole(r, 'stop-end-intermediate-handrail', 1).length).toBe(4);
     expect(ofRole(r, 'dropper', 1).length).toBeGreaterThanOrEqual(1);
   });
-  it('second and third lifts: four 13ft boards, two 10ft hatch boards, one 13ft toe board, two 5ft stop-end toe boards, one BRC', () => {
+  it('second and third lifts: four 13ft boards, two 10ft hatch boards, one 13ft toe board, two 5ft stop-end toe boards, BRCs', () => {
     for (const lift of [2, 3]) {
       expect(sizes(ofRole(r, 'platform-board', lift))).toEqual({ 13: 4 });
       expect(sizes(ofRole(r, 'hatch-board', lift))).toEqual({ 10: 2 });
@@ -165,13 +169,14 @@ describe('8ft independent, three boarded lifts (§19) — bays changed by owner 
     expect(sizes(ofRole(r, 'toe-board', 1))).toEqual({ 5: 1 });
     expect(sizes(ofRole(r, 'stop-end-toe-board', 1))).toEqual({ 5: 2 });
   });
-  it('second and third lifts: four 8ft boards, two 5ft hatch boards, one 8ft toe board, two 5ft stop-end toe boards, one BRC', () => {
+  it('second and third lifts: four 8ft boards, two 5ft hatch boards, one 8ft toe board, two 5ft stop-end toe boards, BRCs', () => {
     for (const lift of [2, 3]) {
       expect(sizes(ofRole(r, 'platform-board', lift))).toEqual({ 8: 4 });
       expect(sizes(ofRole(r, 'hatch-board', lift))).toEqual({ 5: 2 });
       expect(sizes(ofRole(r, 'toe-board', lift))).toEqual({ 8: 1 });
       expect(sizes(ofRole(r, 'stop-end-toe-board', lift))).toEqual({ 5: 2 });
-      expect(ofRole(r, 'brc', lift)).toHaveLength(1);
+      // OWNER RULE CHANGE (1 Dec 2026): 1 BRC per 2 boards shorter than 13ft: 4 × 8ft + 2 × 5ft hatch = 6 → 3
+      expect(ofRole(r, 'brc', lift)).toHaveLength(3);
     }
     expect(ofRole(r, 'hatch-board', 2)[0].position.end).not.toBe(ofRole(r, 'hatch-board', 3)[0].position.end);
   });
@@ -189,13 +194,14 @@ describe('16ft independent, three boarded lifts (§21, owner says verify before 
     expect(sizes(ofRole(r, 'toe-board', 1))).toEqual({ 13: 1 });
     expect(sizes(ofRole(r, 'stop-end-toe-board', 1))).toEqual({ 5: 2 });
   });
-  it('upper lifts: twelve 8ft boards including the toe board, two 5ft hatch boards, two 5ft stop-end toe boards, one BRC', () => {
+  it('upper lifts: twelve 8ft boards including the toe board, two 5ft hatch boards, two 5ft stop-end toe boards, BRCs', () => {
     for (const lift of [2, 3]) {
       const eights = [...ofRole(r, 'platform-board', lift), ...ofRole(r, 'toe-board', lift)];
       expect(sizes(eights)).toEqual({ 8: 12 });
       expect(sizes(ofRole(r, 'hatch-board', lift))).toEqual({ 5: 2 });
       expect(sizes(ofRole(r, 'stop-end-toe-board', lift))).toEqual({ 5: 2 });
-      expect(ofRole(r, 'brc', lift)).toHaveLength(1);
+      // OWNER RULE CHANGE (1 Dec 2026): 1 BRC per 2 boards shorter than 13ft: 10 × 8ft platform + 2 × 5ft hatch = 12 → 6
+      expect(ofRole(r, 'brc', lift)).toHaveLength(6);
     }
   });
 });
@@ -267,8 +273,9 @@ describe('Ladder to an upper lift past an unboarded first lift (§15)', () => {
     const lift1 = r.components.filter((c) => c.position.lift === 1 && c.kind !== 'fitting');
     // Since the guidance update, unboarded lifts carry a single guardrail (rule H1b, TG20 compliance sheet:
     // "Single guard rails at unboarded lifts"). The spec only forbids an unnecessary GATE here.
-    // Anchor ties (T1/T2, owner Q7 answer) also land at lift 1 on this job.
-    expect(new Set(lift1.map((c) => c.role))).toEqual(new Set(['ledger', 'structural-transom', 'ledger-brace', 'sway-brace', 'handrail', 'stop-end-handrail', 'tie', 'tie-tube']));
+    // Anchor ties (T1/T2, owner) also land at lift 1 on this job. OWNER RULE CHANGE: a tie uses the lift's
+    // structural transom (lengthened), so there is no separate tie tube.
+    expect(new Set(lift1.map((c) => c.role))).toEqual(new Set(['ledger', 'structural-transom', 'ledger-brace', 'sway-brace', 'handrail', 'stop-end-handrail', 'tie']));
     expect(lift1.filter((c) => c.role.includes('handrail')).every((c) => c.ruleId === 'H1b-single-guardrail')).toBe(true);
   });
 });
@@ -363,7 +370,12 @@ describe('Researched guidance rules', () => {
     expect(halo.every((h) => h.position.lift === 1)).toBe(true);
     expect(halo.filter((h) => h.buttIn).length).toBe(4);
     expect(r.components.filter((c) => c.kind === 'fitting' && c.ruleId === 'A9-halo')).toHaveLength(8);
-    expect(r.components.filter((c) => c.ruleId === 'A10-ladder-inside-rail' && c.kind === 'tube')).toHaveLength(1);
+    // OWNER RULE CHANGE (1 Dec 2026): behind the ladder = 2 inside handrails + 1 dropper (tubes), 1 little sole board
+    expect(r.components.filter((c) => c.ruleId === 'A10-ladder-inside-rail' && c.kind === 'tube').map((c) => c.role).sort())
+      .toEqual(['dropper', 'inside-handrail', 'inside-intermediate-handrail']);
+    expect(r.components.filter((c) => c.role === 'ladder-sole-board')).toHaveLength(1);
+    expect(r.components.filter((c) => c.ruleId === 'A10-ladder-inside-rail' && c.kind === 'fitting').map((c) => c.role).sort())
+      .toEqual(['double', 'double', 'double', 'double', 'double', 'double', 'wrap']);
     expect(r.gearList.some((l) => l.key === 'butt-28' && l.item === '28in butt')).toBe(true);
     const internal = run({ lengthMm: ft(13), lifts: 3, boardedLifts: [1, 2, 3], ladder: 'internal' });
     expect(ofRole(internal, 'halo-rail')).toHaveLength(0);
@@ -371,7 +383,15 @@ describe('Researched guidance rules', () => {
   it('stop-end access still gets the halo and the inside handrail behind the ladder', () => {
     const r = run({ lengthMm: ft(13), lifts: 1, boardedLifts: [1], ladder: 'stop-end-left' });
     expect(ofRole(r, 'halo-rail')).toHaveLength(6);
-    expect(r.components.filter((c) => c.ruleId === 'A10-ladder-inside-rail' && c.kind === 'tube')).toHaveLength(1);
+    // OWNER RULE CHANGE: 2 inside handrails + dropper behind the ladder
+    expect(r.components.filter((c) => c.ruleId === 'A10-ladder-inside-rail' && c.kind === 'tube')).toHaveLength(3);
+    // owner: halo position follows the ladder. At a stop end the front tube spans the stop end, both returns on the end standards.
+    const fronts = ofRole(r, 'halo-rail').filter((h) => /front/.test(h.position.note ?? ''));
+    for (const f of fronts) expect(f.requiredMm!).toBeGreaterThanOrEqual(r.geometry!.rowSpacingMm + 100 - 1);
+    expect(fronts[0].reason).toMatch(/across the stop end/);
+    const front = run({ lengthMm: ft(13), lifts: 1, boardedLifts: [1], ladder: 'front-right' });
+    expect(ofRole(front, 'halo-rail').filter((h) => /front/.test(h.position.note ?? ''))[0].reason).toMatch(/parallel to the face/);
+    expect(ofRole(front, 'halo-rail').every((h) => h.position.end === 'right')).toBe(true);
   });
   it('only the ground ladder gets a ladder-support tube (owner Q8)', () => {
     const r = run({ lengthMm: ft(13), lifts: 3, boardedLifts: [1, 2, 3], ladder: 'front-left' });
@@ -381,15 +401,30 @@ describe('Researched guidance rules', () => {
   it('toe boards: a dropper at every toe-board end not at a standard; a joint at a standard needs none (owner Q5)', () => {
     // 26ft front-left: 23ft toe run laid 10 + 13 lands its joint on a standard, so droppers = opening edge + 2 stop ends.
     const r = run({ lengthMm: ft(26), lifts: 1, boardedLifts: [1], ladder: 'front-left' });
-    expect(ofRole(r, 'dropper', 1)).toHaveLength(3);
+    expect(ofRole(r, 'dropper', 1).filter((d) => d.ruleId === 'H4-droppers')).toHaveLength(3);
     // no inside boards: stop-end toe boards end at the inside standard, so only the opening edge
     expect(ofRole(run({ lengthMm: ft(26), lifts: 1, boardedLifts: [1], ladder: 'front-left', insideBoards: 0 }), 'dropper', 1)).toHaveLength(1);
+    // (the dropper behind the ladder, A10, is separate and only with inside boards)
     for (const d of ofRole(r, 'dropper')) expect(d.stockFt).toBe(5);
   });
-  it('toe-board clips: 1 per 2 toe boards shorter than 13ft, per lift (owner Q13)', () => {
+  // OWNER RULE CHANGE (1 Dec 2026): 2 toe-board clips on every toe board, any size (was 1 per 2 under 13ft).
+  it('toe-board clips: 2 per toe board, every toe board (owner)', () => {
     const r = run({ lengthMm: ft(26), lifts: 1, boardedLifts: [1], ladder: 'front-left' });
-    // 10ft outside toe board + two 5ft stop-end toe boards = 3 short → 2 clips
-    expect(r.components.filter((c) => c.role === 'toe-board-clip')).toHaveLength(2);
+    // 10ft + 13ft outside toe boards + two 5ft stop-end toe boards = 4 → 8 clips
+    expect(r.components.filter((c) => c.role === 'toe-board-clip')).toHaveLength(8);
+  });
+  // OWNER RULE (1 Dec 2026): 1 BRC per 2 boards shorter than 13ft; 13ft boards none.
+  it('BRCs: 1 per 2 platform boards under 13ft, none for 13ft (owner)', () => {
+    const r26 = run({ lengthMm: ft(26), lifts: 1, boardedLifts: [1], ladder: 'front-left' });
+    expect(ofRole(r26, 'brc')).toHaveLength(0); // 26ft = 13 + 13 boards
+    const r16 = run({ lengthMm: ft(16), lifts: 1, boardedLifts: [1], ladder: 'front-left' });
+    expect(ofRole(r16, 'brc')).toHaveLength(6); // 12 × 8ft → 6
+  });
+  it('kicker: no intermediate handrail; one set of scaff steps for the advance guardrail (owner)', () => {
+    const r = run({ lengthMm: ft(13), lifts: 1, boardedLifts: [1] });
+    expect(r.gearList.find((l) => l.item === 'Scaffold steps')!.qty).toBe(1);
+    const own = run({ lengthMm: ft(13), lifts: 1, boardedLifts: [1], extras: [{ name: 'Scaffold steps', qty: 2 }] });
+    expect(own.gearList.find((l) => l.item === 'Scaffold steps')!.qty).toBe(2);
   });
   it('façade bracing zig-zags: consecutive lifts in the same bay run opposite ways and share a node (owner Q12)', () => {
     const r = run({ lengthMm: ft(26), lifts: 3, boardedLifts: [1, 2, 3] });
@@ -398,10 +433,16 @@ describe('Researched guidance rules', () => {
     const nodes = sway.map((b) => r.components.filter((c) => c.kind === 'fitting' && c.connects?.includes(b.id)).map((f) => f.position.pair).join('>'));
     expect(nodes).toEqual(['1>2', '2>1', '1>2']);
   });
-  it('anchor ties: 1 anchor, 1 tie tube and 2 doubles per tie (owner Q7)', () => {
+  // OWNER RULE CHANGE (1 Dec 2026): a tie uses the structural transom at that lift and pair (on its doubles), lengthened to the wall.
+  it('anchor ties: 1 anchor per tie on the lengthened structural transom; no separate tie tube (owner)', () => {
     const r = run({ lengthMm: ft(26), lifts: 3, boardedLifts: [1, 2, 3] });
-    const ties = r.gearList.find((l) => l.key === 'equip-tie')!.qty;
-    expect(ofRole(r, 'tie-tube')).toHaveLength(ties);
-    expect(r.components.filter((c) => c.kind === 'fitting' && c.ruleId === 'T2-anchor-tie')).toHaveLength(2 * ties);
+    const ties = ofRole(r, 'tie');
+    expect(ofRole(r, 'tie-tube')).toHaveLength(0);
+    expect(r.components.filter((c) => c.kind === 'fitting' && c.ruleId === 'T2-anchor-tie')).toHaveLength(0);
+    for (const t of ties) {
+      const tr = ofRole(r, 'structural-transom', t.position.lift).find((c) => c.position.pair === t.position.pair)!;
+      expect(tr.lengthMm!).toBeGreaterThanOrEqual(tr.requiredMm! - 1);
+      expect(tr.ruleId).toBe('T2-anchor-tie');
+    }
   });
 });
