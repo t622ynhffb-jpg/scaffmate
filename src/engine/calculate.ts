@@ -387,24 +387,33 @@ export function calculate(input: JobInput, overrides: Partial<Params> = {}): Cal
 
     // 9. Platform boards, with hatch boards replacing (not adding to) full boards
     const hatchHere = hatchLifts.includes(lift);
-    const hEnd = hatchEnd[lift];
-    const hatchSegIdx = hatchHere ? (hEnd === 'left' ? 0 : segments.length - 1) : -1;
+    let hEnd = hatchEnd[lift];
+    let hatchSegIdx = -1;
+    let shortFt: number | undefined;
+    const shortened = (segFt: number) => [...boardStock].sort((a, b) => b - a).find((s) => s <= segFt - P.hatchOpeningFt);
+    if (hatchHere) {
+      const endSeg = (e: 'left' | 'right') => (e === 'left' ? 0 : segments.length - 1);
+      const other = hEnd === 'left' ? 'right' : 'left';
+      if (shortened(segments[endSeg(hEnd)].ft) !== undefined) hatchSegIdx = endSeg(hEnd);
+      else if (shortened(segments[endSeg(other)].ft) !== undefined) {
+        flag({ level: 'warning', ruleId: 'B7-hatch',
+          message: `Lift ${lift}: the ${segments[endSeg(hEnd)].ft}ft board at the ${hEnd} end is too short for a ${P.hatchOpeningFt}ft hatch, so the hatch is at the ${other} end (hatches no longer alternate).` });
+        hEnd = other;
+        hatchSegIdx = endSeg(other);
+      }
+      if (hatchSegIdx >= 0) shortFt = shortened(segments[hatchSegIdx].ft);
+      else
+        flag({ level: 'unsupported', ruleId: 'B7-hatch', message: `Lift ${lift}: a ${P.hatchOpeningFt}ft hatch does not fit in the end board lengths (${fmtRun(boardSel.pieces)}); hatch boards not calculated.` });
+    }
     const hatchPositions = hatchHere
       ? Array.from({ length: Math.min(P.hatchBoardsPerHatch, nPos) }, (_, k) => Math.max(1, input.outsideBoards - k))
       : [];
-    let shortFt: number | undefined;
-    if (hatchHere) {
-      const segFt = segments[hatchSegIdx].ft;
-      shortFt = [...boardStock].sort((a, b) => b - a).find((s) => s <= segFt - P.hatchOpeningFt);
-      if (shortFt === undefined)
-        flag({ level: 'unsupported', ruleId: 'B7-hatch', message: `Lift ${lift}: a ${P.hatchOpeningFt}ft hatch does not fit in a ${segFt}ft board length; hatch boards not calculated.` });
-    }
     const hatchBoardIds: string[] = [];
     for (let pos = 1; pos <= nPos; pos++) {
       const where = pos <= input.outsideBoards ? `outside platform position ${pos}` : `inside board ${pos - input.outsideBoards}`;
       segments.forEach((seg, k) => {
         if (k === hatchSegIdx && hatchPositions.includes(pos) && shortFt !== undefined) {
-          const id = add({ kind: 'board', role: 'hatch-board', stockFt: shortFt, lengthMm: ftToMm(shortFt), requiredMm: ftToMm(seg.ft) - ftToMm(P.hatchOpeningFt),
+          const id = add({ kind: 'board', role: 'hatch-board', stockFt: shortFt, lengthMm: ftToMm(shortFt), requiredMm: ftToMm(seg.ft) - ftToMm(P.hatchOpeningFt), replacesFt: seg.ft,
             position: { lift, boardPos: pos, xMm: seg.start, end: hEnd }, ruleId: 'B7-hatch',
             reason: `Lift ${lift} ladder hatch (${hEnd} end): replaces a ${fmtFt(seg.ft)} board at ${where} with ${fmtFt(shortFt)}, leaving a ${P.hatchOpeningFt}ft opening.` });
           hatchBoardIds.push(id);

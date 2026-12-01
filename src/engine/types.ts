@@ -110,6 +110,8 @@ export interface Component {
   requiredMm?: number;
   /** For ladders: stock length in metres. */
   stockM?: number;
+  /** For hatch boards: the stock length of the full board it replaces. */
+  replacesFt?: number;
   /** Equipment name for extras. */
   name?: string;
   qty?: number;

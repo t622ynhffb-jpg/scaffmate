@@ -63,7 +63,7 @@ function compareDescLex(a: number[], b: number[]): number {
  * Rule (L7 / B3): fewest pieces that physically reach without overrunning more than
  * maxOverrunMm; then least overrun; then preference ('longest-first' for tubes, 'even' for boards).
  * If no combination of the minimum count fits the overrun limit, up to two extra pieces are tried
- * before accepting the least overrun at the minimum count (withinLimit=false, flagged by the caller).
+ * before accepting the least overrun found (withinLimit=false, flagged by the caller).
  * Pieces are returned longest first.
  */
 export interface RunSelection {
@@ -100,8 +100,8 @@ export function selectRun(requiredMm: number, stockFt: number[], opts: RunOption
         const waste = total - requiredMm;
         if (waste < -EPS_MM) continue;
         const c = { pieces, waste: Math.max(0, waste) };
-        // fallback only considers the minimum piece count
-        if (k === kMin && (!fallback || better(c, fallback) < 0)) fallback = c;
+        // fallback: least overrun of everything tried (fewer pieces win a tie)
+        if (!fallback || c.waste < fallback.waste - EPS_MM) fallback = c;
         if (c.waste <= opts.maxOverrunMm + EPS_MM) candidates.push(c);
       }
     }
