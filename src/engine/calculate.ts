@@ -702,28 +702,28 @@ export function calculate(input: JobInput, overrides: Partial<Params> = {}): Cal
         else {
           const req = openingMm + P.ladderInsideRailClearanceMm;
           const t = tubeFor(req);
-          const stop = stopRails[end];
           const zh = z + P.handrailAllowanceMm / 2;
           const railIds: string[] = [];
+          // Owner (side-ladder photo, t18): near end of each handrail to the corner (stop-end) upright on a double,
+          // far end to the dropper on a double. The dropper is the short upright: no extra upright, no other fixing.
           (['main', 'intermediate'] as const).forEach((h, k) => {
             const id = add({ kind: 'tube', role: k === 0 ? 'inside-handrail' : 'inside-intermediate-handrail', stockFt: t.ft, lengthMm: t.mm, buttIn: t.buttIn, requiredMm: req,
               position: { lift, end, row: 'inside' }, ruleId: 'A10-ladder-inside-rail',
-              reason: `Lift ${lift}: ${h} inside handrail behind the ladder over the ${input.insideBoards} inside board(s) (owner: always 2 handrails): ladder opening + ${P.ladderInsideRailClearanceMm}mm = ${fmtM(req)} → ${t.label}.` });
+              reason: `Lift ${lift}: ${h} inside handrail behind the ladder over the ${input.insideBoards} inside board(s) (owner: always 2 handrails), from the corner upright to the dropper: ladder opening + ${P.ladderInsideRailClearanceMm}mm = ${fmtM(req)} → ${t.label}.` });
             railIds.push(id);
-            fit('double', [id, stop ? stop[k] : standardAt('inside', endI, zh)], 'A10-ladder-inside-rail',
-              `Lift ${lift} ${h} inside handrail behind the ladder: to the ${stop ? `stop-end ${h} guardrail` : 'inside stop-end standard'}.`, { lift, end, row: 'inside' });
-            fit('double', [id, standardAt('inside', end === 'left' ? Math.min(1, nPairs - 1) : Math.max(nPairs - 2, 0), zh)], 'A10-ladder-inside-rail',
-              `Lift ${lift} ${h} inside handrail behind the ladder: second fixing (far end, to confirm).`, { lift, end, row: 'inside' });
+            fit('double', [id, standardAt('inside', endI, zh)], 'A10-ladder-inside-rail',
+              `Lift ${lift} ${h} inside handrail behind the ladder: near end to the corner (stop-end) upright.`, { lift, end, row: 'inside' });
           });
           const sole = add({ kind: 'equipment', role: 'ladder-sole-board', position: { lift, end, row: 'inside' }, ruleId: 'A10-ladder-inside-rail',
             reason: `Lift ${lift}: little sole board behind the ladder, used as the toe board at the inside edge (owner).` });
           const did = add({ kind: 'tube', role: 'dropper', stockFt: P.dropperTubeFt, lengthMm: ftToMm(P.dropperTubeFt), position: { lift, end, row: 'inside' }, ruleId: 'A10-ladder-inside-rail',
-            reason: `Lift ${lift}: dropper behind the ladder holding the little sole board (owner: ${P.dropperTubeFt}ft tube, 2 doubles, 1 wrap).` });
-          for (const r of railIds) fit('double', [did, r], 'A10-ladder-inside-rail', `Lift ${lift} dropper behind the ladder to an inside handrail.`, { lift, end, row: 'inside' });
+            reason: `Lift ${lift}: dropper behind the ladder: the short upright the two handrails end on, holding the little sole board (owner: ${P.dropperTubeFt}ft tube).` });
+          railIds.forEach((r, k) => fit('double', [did, r], 'A10-ladder-inside-rail',
+            `Lift ${lift} ${k === 0 ? 'main' : 'intermediate'} inside handrail behind the ladder: far end to the dropper.`, { lift, end, row: 'inside' }));
           fit('wrap', [did, sole], 'A10-ladder-inside-rail', `Lift ${lift} dropper behind the ladder: wrap for the little sole board.`, { lift, end, row: 'inside' });
           for (let k = 0; k < P.clipsPerToeBoard; k++)
             fit('toe-board-clip', [sole], 'B9-toe-board-clips', `Lift ${lift}: ${P.clipsPerToeBoard} toe-board clips on the little sole board behind the ladder (owner: it is a toe board).`, { lift, end, row: 'inside' });
-          behind = `; behind the ladder: 2 × ${t.label} inside handrails with 4 doubles, 1 little sole board as a toe board (2 toe-board clips), 1 dropper (${P.dropperTubeFt}ft, 2 doubles, 1 wrap)`;
+          behind = `; behind the ladder: 2 × ${t.label} inside handrails (corner upright to dropper, a double each end), 1 little sole board as a toe board (2 toe-board clips), 1 dropper (${P.dropperTubeFt}ft, 1 wrap)`;
         }
       }
       flag({ level: 'warning', ruleId: 'A9-halo', questionId: 'Q1',

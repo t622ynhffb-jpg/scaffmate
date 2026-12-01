@@ -370,8 +370,16 @@ describe('Researched guidance rules', () => {
     expect(r.components.filter((c) => c.ruleId === 'A10-ladder-inside-rail' && c.kind === 'tube').map((c) => c.role).sort())
       .toEqual(['dropper', 'inside-handrail', 'inside-intermediate-handrail']);
     expect(r.components.filter((c) => c.role === 'ladder-sole-board')).toHaveLength(1);
+    // OWNER RULE CHANGE (t18, side-ladder photo): each handrail runs corner upright → dropper, a double at each end
+    // (4 doubles); the dropper's wrap holds the little sole board. No extra upright, no other fixing.
     expect(r.components.filter((c) => c.ruleId === 'A10-ladder-inside-rail' && c.kind === 'fitting').map((c) => c.role).sort())
-      .toEqual(['double', 'double', 'double', 'double', 'double', 'double', 'wrap']);
+      .toEqual(['double', 'double', 'double', 'double', 'wrap']);
+    const dropper = r.components.find((c) => c.ruleId === 'A10-ladder-inside-rail' && c.role === 'dropper')!;
+    for (const rail of r.components.filter((c) => c.ruleId === 'A10-ladder-inside-rail' && c.role.startsWith('inside'))) {
+      const ds = r.components.filter((c) => c.role === 'double' && c.connects?.includes(rail.id));
+      expect(ds).toHaveLength(2);
+      expect(ds.some((d) => d.connects!.includes(dropper.id))).toBe(true);
+    }
     expect(r.gearList.some((l) => l.key === 'butt-28' && l.item === '28in butt')).toBe(true);
     const internal = run({ lengthMm: ft(13), lifts: 3, boardedLifts: [1, 2, 3], ladder: 'internal' });
     expect(ofRole(internal, 'halo-rail')).toHaveLength(0);
