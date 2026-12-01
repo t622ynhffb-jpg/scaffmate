@@ -68,6 +68,15 @@ describe.each(JOBS.map((j, i) => [i, j] as const))('generated job %i', (_i, inpu
     expect(g.bays.length).toBe(Math.ceil((g.standardsSpanMm - EPS) / DEFAULTS.maxBayMm[input.duty]));
   });
 
+  it('3-lift jobs that 26ft reaches: owner checkerboard 16+10 / 10+16 on every column', () => {
+    if (input.lifts !== 3 || g.fullHeightRequiredMm > 7925) return;
+    for (const [key, col] of standardColumns(r)) {
+      const [row, pairS] = key.split('|');
+      const a = (Number(pairS) - 1 + (row === 'inside' ? 1 : 0)) % 2 === 0;
+      expect(col.map((p) => p.stockFt)).toEqual(a ? [16, 10] : [10, 16]);
+    }
+  });
+
   it('one standard column, base plate and sole board per standard position', () => {
     expect(standardColumns(r).size).toBe(2 * nPairs());
     expect(ofRole(r, 'base-plate')).toHaveLength(2 * nPairs());
@@ -144,10 +153,22 @@ describe.each(JOBS.map((j, i) => [i, j] as const))('generated job %i', (_i, inpu
     }
   });
 
-  it('nothing boarded or handrailed on the kicker or on unboarded lifts', () => {
+  it('nothing boarded or double-guarded on the kicker or on unboarded lifts; unboarded lifts get one single guardrail (H1b)', () => {
     const boardedOnly = ['platform-board', 'hatch-board', 'toe-board', 'stop-end-toe-board', 'board-transom', 'handrail', 'intermediate-handrail',
       'stop-end-handrail', 'stop-end-intermediate-handrail', 'dropper', 'brc', 'ladder-hatch'];
-    for (const c of r.components.filter((c) => boardedOnly.includes(c.role))) expect(g.boardedLifts).toContain(c.position.lift);
+    // Single guardrails on unboarded lifts are the only exception (rule H1b, TG20 compliance-sheet guidance).
+    for (const c of r.components.filter((c) => boardedOnly.includes(c.role) && c.ruleId !== 'H1b-single-guardrail'))
+      expect(g.boardedLifts).toContain(c.position.lift);
+    for (let lift = 1; lift <= input.lifts; lift++) {
+      const single = r.components.filter((c) => c.ruleId === 'H1b-single-guardrail' && c.kind === 'tube' && c.position.lift === lift);
+      if (g.boardedLifts.includes(lift)) expect(single).toHaveLength(0);
+      else {
+        expect(single.filter((c) => c.role === 'stop-end-handrail')).toHaveLength(2);
+        const run = single.filter((c) => c.role === 'handrail');
+        expect(run.reduce((s, c) => s + c.lengthMm!, 0)).toBeGreaterThanOrEqual(input.lengthMm - EPS);
+        expect(ofRole(r, 'intermediate-handrail', lift)).toHaveLength(0);
+      }
+    }
   });
 
   it('board-support transoms: two wraps each, spacing never over the maximum', () => {
@@ -156,7 +177,7 @@ describe.each(JOBS.map((j, i) => [i, j] as const))('generated job %i', (_i, inpu
       expect(t.length).toBeGreaterThanOrEqual(2);
       for (const c of t) expect(fittingsOf(r, c.id).filter((f) => f.role === 'wrap')).toHaveLength(2);
       const xs = t.map((c) => c.position.xMm!).sort((a, b) => a - b);
-      for (let k = 1; k < xs.length; k++) expect(xs[k] - xs[k - 1]).toBeLessThanOrEqual(DEFAULTS.boardSupportMaxMm + EPS);
+      for (let k = 1; k < xs.length; k++) expect(xs[k] - xs[k - 1]).toBeLessThanOrEqual(DEFAULTS.boardSupportMaxMm[input.duty] + EPS);
     }
   });
 
@@ -330,11 +351,11 @@ describe('Unsupported or unverified configurations are flagged', () => {
     expect(r.flags.some((f) => f.ruleId === 'R1-rakers' && f.level === 'unsupported')).toBe(true);
     expect(calculate(job({ insideBoards: 3 })).flags.some((f) => f.ruleId === 'R1-rakers')).toBe(false);
   });
-  it('flags jointed standards on fewer than 3 lifts', () => {
-    const r = run({ lifts: 2, boardedLifts: [1, 2], liftHeightsMm: [3000, 3000] });
-    expect(r.flags.some((f) => /under 3 lifts/.test(f.message))).toBe(true);
+  it('flags jointed standards on fewer than 3 lifts as needing owner confirmation', () => {
+    const r = run({ lifts: 2, boardedLifts: [1, 2], liftHeightsMm: [2700, 2700] });
+    expect(r.flags.some((f) => f.ruleId === 'S5b-stagger-general' && f.questionId === 'Q1')).toBe(true);
   });
-  it('lists user-entered ties but adds no tie tubes or fittings', () => {
+  it('lists user-entered ties (overriding the estimate) but adds no tie tubes or fittings', () => {
     const r = run({ ties: 6 });
     expect(r.gearList.find((l) => l.key === 'equip-tie')?.qty).toBe(6);
     expect(r.components.some((c) => /tie/.test(c.ruleId) && c.kind !== 'equipment')).toBe(false);

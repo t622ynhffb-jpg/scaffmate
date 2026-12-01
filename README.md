@@ -30,8 +30,8 @@ in the browser (localStorage) on the device you use.
 
 ```
 src/engine/
-  rulebook.ts   ← THE RULEBOOK: every rule in plain English, tagged confirmed / example /
-                  assumption, with the spec section and question number, plus DEFAULTS
+  rulebook.ts   ← THE RULEBOOK: every rule in plain English with a status tag, the spec
+                  section, any open question, its SOURCES, plus DEFAULTS
                   (every tunable number: bay sizes, kicker, 1.1m handrail, stock lengths …)
   calculate.ts  ← the pipeline, in the order of spec §25: geometry → bays and standards →
                   lift levels → standards → kicker → ledgers → transoms → board-support
@@ -43,6 +43,19 @@ src/ui/         ← React page (form, saved jobs, gear list with "why" for every
 tests/          ← regression tests from the owner's examples and invariant tests
 QUESTIONS.md    ← open construction-rule questions for the owner
 ```
+
+Status tags (shown on every expanded gear line):
+
+| Tag | Meaning |
+| --- | --- |
+| Confirmed rule | The owner stated it (spec or later answers). |
+| Taught example | Taken from one of the owner's worked examples. |
+| SG4:22 (owner-supplied) | From the NASC SG4:22 PDF the owner supplied, with page reference. |
+| TG20 / guidance (public source) | From public TG20 summaries, compliance sheets, NASC/HSE material; the URL is on the line. Not owner-confirmed. |
+| Assumption | Labelled default where nothing settles it; asked in `QUESTIONS.md`. |
+
+Where guidance and an owner rule disagree, the owner's rule is used and the job shows a warning.
+The app never claims TG20 or SG4 compliance.
 
 How it works:
 
@@ -68,6 +81,6 @@ come from the owner.
 
 ## What is not covered yet
 
-Corners and returns, towers, birdcages, loading bays, tie design, raker design, short access
+Corners and returns, towers, birdcages, loading bays, tie design (positions are only estimated), raker design, short access
 handrails and inside-board handrails, intermediate kicker handrails, drawing upload, PDF export,
 sign-in, sharing, pricing, and 2D/3D drawings. See `QUESTIONS.md`.

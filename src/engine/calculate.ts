@@ -113,7 +113,9 @@ export function calculate(input: JobInput, overrides: Partial<Params> = {}): Cal
   const isBoarded = (lift: number) => boarded.includes(lift);
   const topBoarded = boarded[boarded.length - 1];
   const topLevel = levels[input.lifts];
-  const fullReq = Math.max(levels[topBoarded] + P.handrailAllowanceMm, topLevel + P.topLiftConnectionMm);
+  // A guarded lift needs the handrail allowance above it: boarded lifts always, unboarded lifts when they carry a single guardrail (H1b).
+  const topGuarded = P.singleGuardrailOnUnboarded ? input.lifts : topBoarded;
+  const fullReq = Math.max(levels[topGuarded] + P.handrailAllowanceMm, topLevel + P.topLiftConnectionMm);
   const intReq = Math.max(levels[topBoarded] + P.intermediateInsideProjectionMm, topLevel + P.topLiftConnectionMm);
 
   const geometry: Geometry = {
@@ -134,22 +136,40 @@ export function calculate(input: JobInput, overrides: Partial<Params> = {}): Cal
     intermediateInsideRequiredMm: intReq,
   };
 
-  flag({ level: 'info', ruleId: 'G1-run-length', questionId: 'Q1',
-    message: `Length ${fmtM(L)} is treated as the overall run (boards and ledgers end to end); end standards are set in ${P.standardSetInMm}mm.` });
   if (input.duty === 'general' && input.maxBayMm === undefined)
-    flag({ level: 'info', ruleId: 'G2-bays', questionId: 'Q2',
-      message: 'General purpose uses 2.0m maximum bays; earlier examples also used 1.8m. Change the maximum bay if you work to 1.8m.' });
+    flag({ level: 'info', ruleId: 'G2-bays',
+      message: 'General purpose uses 2.0m maximum bays (owner default; public TG20 summaries give 2.0m for load class 3).' });
+  if ((input.duty === 'light' || input.duty === 'very-light') && input.maxBayMm === undefined) {
+    const g = P.lightBayGuidance;
+    const reasons: string[] = [];
+    if (input.insideBoards > g.maxInsideBoards) reasons.push(`${input.insideBoards} inside boards (guidance: at most ${g.maxInsideBoards})`);
+    if (topLevel > g.maxTopLiftMm) reasons.push(`top lift at ${fmtM(topLevel)} (guidance: up to ${fmtM(g.maxTopLiftMm)})`);
+    if (reasons.length) {
+      const guidanceBays = Math.max(1, Math.ceil((span - EPS_MM) / g.fallbackMm));
+      flag({ level: 'warning', ruleId: 'G2b-light-bay-conditions', questionId: 'Q3',
+        message: `Conflict: your default uses 2.4m bays for ${input.duty} duty, but the public TG20:21 summary only allows 2.4m bays with ≤1 inside board and ≤10m to the top lift. This job has ${reasons.join(' and ')}, so guidance would use 2.0m bays (${guidanceBays} bays instead of ${nBays}). Set "Max bay" to 2.0 to follow guidance.` });
+    } else
+      flag({ level: 'info', ruleId: 'G2b-light-bay-conditions', questionId: 'Q3',
+        message: '2.4m bays assume the scaffold is not sheeted, the façade has no significant openings and the site wind factor is 30 or less (public TG20:21 summary).' });
+  }
   if (input.duty === 'heavy')
-    flag({ level: 'warning', ruleId: 'B1-board-support', questionId: 'Q16',
-      message: 'Heavy duty: board-support spacing is kept at about 1m (max 1.2m). Heavy-duty board spans may need to be closer; not yet taught.' });
+    flag({ level: 'info', ruleId: 'B1-board-support',
+      message: 'Heavy duty: board-support transoms at no more than 0.9m (guidance for 38mm boards at load class 4).' });
+  liftHeights.forEach((h, k) => {
+    const limit = k === 0 ? P.maxBaseLiftMm : P.maxLiftHeightMm;
+    if (h > limit + EPS_MM)
+      flag({ level: 'warning', ruleId: 'G7-lift-height-limits',
+        message: `Lift ${k + 1} is ${fmtM(h)}: TG20 compliance sheets cover lifts up to ${fmtM(P.maxLiftHeightMm)} (base lift up to ${fmtM(P.maxBaseLiftMm)}). This may need a design.` });
+  });
   if (nBays > 1 && bays[nBays - 1] < maxBay - EPS_MM)
-    flag({ level: 'info', ruleId: 'G3-remainder-bay', questionId: 'Q2',
+    flag({ level: 'info', ruleId: 'G3-remainder-bay', questionId: 'Q3',
       message: `Bays: ${bays.map(fmtM).join(', ')} (shorter bay placed at the right-hand end).` });
 
   // ---- 5. Standards ---------------------------------------------------------
   // standardPieces[row][pairIndex] = pieces bottom to top
   const standardPieces: Record<Row, { id: string; z0: number; z1: number; ft: number }[][]> = { inside: [], outside: [] };
   let anyJointed = false;
+  let threeLiftUsed = false;
   for (let i = 0; i < nPairs; i++) {
     for (const row of ['outside', 'inside'] as Row[]) {
       const pair = i + 1;
@@ -159,58 +179,76 @@ export function calculate(input: JobInput, overrides: Partial<Params> = {}): Cal
       const ruleId = row === 'outside' ? 'S1-full-height' : isEnd ? 'S2-inside-stop-end' : 'S3-intermediate-inside';
       const label = row === 'outside' ? 'Outside standard' : isEnd ? 'Inside stop-end standard' : 'Intermediate inside standard';
       const why = full
-        ? levels[topBoarded] + P.handrailAllowanceMm >= topLevel + P.topLiftConnectionMm
-          ? `needs ${fmtM(req)} (top boarded lift at ${fmtM(levels[topBoarded])} + ${fmtM(P.handrailAllowanceMm)} for handrails)`
-          : `needs ${fmtM(req)} (top lift at ${fmtM(topLevel)} + ${P.topLiftConnectionMm}mm connection)`
+        ? `needs ${fmtM(req)} (${topGuarded === topBoarded ? 'top boarded lift' : 'top lift (single guardrail)'} at ${fmtM(levels[topGuarded])} + ${fmtM(P.handrailAllowanceMm)} for handrails)`
         : levels[topBoarded] + P.intermediateInsideProjectionMm >= topLevel + P.topLiftConnectionMm
           ? `needs ${fmtM(req)} (top boarded lift at ${fmtM(levels[topBoarded])} + ${P.intermediateInsideProjectionMm}mm; no handrail on intermediate inside standards)`
           : `needs ${fmtM(req)} (top lift at ${fmtM(topLevel)} + ${P.topLiftConnectionMm}mm connection)`;
-      const single = shortestStock(req, tubeStock);
       const x = pairX[i];
       const pieces: { id: string; z0: number; z1: number; ft: number }[] = [];
-      if (single !== undefined) {
-        const id = add({ kind: 'tube', role: 'standard', stockFt: single, lengthMm: ftToMm(single), requiredMm: req,
-          position: { row, pair, xMm: x, zMm: 0, note: label }, ruleId,
-          reason: `${label} at pair ${pair}: ${why}; shortest stock tube that reaches is ${fmtFt(single)} (${fmtM(ftToMm(single))}).` });
-        pieces.push({ id, z0: 0, z1: ftToMm(single), ft: single });
+      const checker = (i + (row === 'inside' ? 1 : 0)) % 2 === 0; // A at outside pair 1, alternating along and across rows
+      const threeLift = P.threeLiftPatternFt[checker ? 'a' : 'b'];
+      const useThreeLift = input.lifts === 3 && totalMm(threeLift) >= fullReq - EPS_MM && totalMm(threeLift) >= req - EPS_MM;
+      const single = useThreeLift ? undefined : shortestStock(req, tubeStock);
+      let fts: number[];
+      let mode: 'single' | 'three' | 'general';
+      if (useThreeLift) {
+        fts = [...threeLift];
+        mode = 'three';
+        threeLiftUsed = true;
+      } else if (single !== undefined) {
+        fts = [single];
+        mode = 'single';
       } else {
+        mode = 'general';
         anyJointed = true;
         const maxFt = Math.max(...tubeStock);
-        const checker = (i + (row === 'inside' ? 1 : 0)) % 2 === 0;
         const starter = checker ? P.staggerStarterFt.a : P.staggerStarterFt.b;
-        const fts = [starter];
+        fts = [starter];
         let reached = ftToMm(starter);
         while (req - reached > ftToMm(maxFt) + EPS_MM) {
           fts.push(maxFt);
           reached += ftToMm(maxFt);
         }
-        const last = shortestStock(req - reached, tubeStock)!;
-        fts.push(last);
-        let z = 0;
-        fts.forEach((ft, k) => {
-          const id = add({ kind: 'tube', role: 'standard', stockFt: ft, lengthMm: ftToMm(ft), requiredMm: req,
-            position: { row, pair, xMm: x, zMm: z, note: `${label} ${k === 0 ? 'starter' : `extension ${k}`}` },
-            ruleId: k === 0 ? 'S5-stagger' : ruleId,
-            reason: k === 0
-              ? `${label} at pair ${pair}: ${why}, more than one tube, so joints are staggered: ${fmtFt(ft)} starter (alternating ${P.staggerStarterFt.a}ft/${P.staggerStarterFt.b}ft).`
-              : `${label} at pair ${pair}: extension ${k} (${fmtFt(ft)}) from ${fmtM(z)}; ${fmtRun(fts)} = ${fmtM(totalMm(fts))} ≥ ${fmtM(req)}.` });
-          pieces.push({ id, z0: z, z1: z + ftToMm(ft), ft });
-          z += ftToMm(ft);
-        });
-        for (let k = 1; k < pieces.length; k++) {
-          fit(P.standardJoint, [pieces[k - 1].id, pieces[k].id], 'S6-standard-joint',
-            `Joint in ${label.toLowerCase()} at pair ${pair}, ${fmtM(pieces[k].z0)} above base.`, { row, pair, xMm: x, zMm: pieces[k].z0 });
+        fts.push(shortestStock(req - reached, tubeStock)!);
+      }
+      let z = 0;
+      fts.forEach((ft, k) => {
+        let reason: string;
+        let rid = ruleId;
+        if (mode === 'single') reason = `${label} at pair ${pair}: ${why}; shortest stock tube that reaches is ${fmtFt(ft)} (${fmtM(ftToMm(ft))}).`;
+        else if (mode === 'three') {
+          rid = 'S5-three-lift-pattern';
+          reason = k === 0
+            ? `${label} at pair ${pair}: 3-lift job, owner's pattern 16/10 with the opposite on top: ${fmtFt(ft)} starter (${checker ? '16ft' : '10ft'} position in the checkerboard); ${why}.`
+            : `${label} at pair ${pair}: the opposite on top: ${fmtFt(ft)} on the ${fmtFt(fts[0])} starter, ${fmtRun(fts)} = ${fmtM(totalMm(fts))} ≥ ${fmtM(req)}; joint at ${fmtM(z)}.`;
+        } else {
+          rid = k === 0 ? 'S5b-stagger-general' : ruleId;
+          reason = k === 0
+            ? `${label} at pair ${pair}: ${why}, more than one tube, so joints are staggered: ${fmtFt(ft)} starter (alternating ${P.staggerStarterFt.a}ft/${P.staggerStarterFt.b}ft).`
+            : `${label} at pair ${pair}: extension ${k} (${fmtFt(ft)}) from ${fmtM(z)}; ${fmtRun(fts)} = ${fmtM(totalMm(fts))} ≥ ${fmtM(req)}.`;
         }
+        const id = add({ kind: 'tube', role: 'standard', stockFt: ft, lengthMm: ftToMm(ft), requiredMm: req,
+          position: { row, pair, xMm: x, zMm: z, note: fts.length === 1 ? label : `${label} ${k === 0 ? 'starter' : `extension ${k}`}` },
+          ruleId: rid, reason });
+        pieces.push({ id, z0: z, z1: z + ftToMm(ft), ft });
+        z += ftToMm(ft);
+      });
+      for (let k = 1; k < pieces.length; k++) {
+        fit(P.standardJoint, [pieces[k - 1].id, pieces[k].id], 'S6-standard-joint',
+          `Joint in ${label.toLowerCase()} at pair ${pair}, ${fmtM(pieces[k].z0)} above base.`, { row, pair, xMm: x, zMm: pieces[k].z0 });
       }
       standardPieces[row][i] = pieces;
     }
   }
+  if (threeLiftUsed)
+    flag({ level: 'info', ruleId: 'S5-three-lift-pattern',
+      message: `3-lift standards: your pattern 16+10 / 10+16 (26ft, ${fmtM(totalMm(P.threeLiftPatternFt.a))}) on every standard, joints 6ft apart; required ${fmtM(fullReq)}.` });
+  if (input.lifts === 3 && !threeLiftUsed)
+    flag({ level: 'warning', ruleId: 'S5-three-lift-pattern', questionId: 'Q1',
+      message: `3-lift job needs ${fmtM(fullReq)}, more than your 26ft 16/10 pattern reaches (${fmtM(totalMm(P.threeLiftPatternFt.a))}), so the general rule was used. Check the standards.` });
   if (anyJointed) {
-    flag({ level: 'warning', ruleId: 'S5-stagger', questionId: 'Q3',
-      message: `Standards need joints (${fmtM(fullReq)} required). Starters alternate ${P.staggerStarterFt.a}ft/${P.staggerStarterFt.b}ft with the shortest extensions that reach. Your 3-lift examples used 16+16 / 10+21: confirm the extension rule.` });
-    if (input.lifts < 3)
-      flag({ level: 'warning', ruleId: 'S5-stagger', questionId: 'Q3',
-        message: 'Standards are jointed on a job under 3 lifts; the staggered-starter rule was only taught for 3 lifts or more.' });
+    flag({ level: 'warning', ruleId: 'S5b-stagger-general', questionId: 'Q1',
+      message: `Standards need joints (${fmtM(fullReq)} required). Starters alternate ${P.staggerStarterFt.a}ft/${P.staggerStarterFt.b}ft (as in your 3-lift pattern), then 21ft extensions and the shortest top tube. Needs your confirmation for ${input.lifts} lifts.` });
   }
   const standardAt = (row: Row, i: number, z: number) => {
     const ps = standardPieces[row][i];
@@ -234,7 +272,7 @@ export function calculate(input: JobInput, overrides: Partial<Params> = {}): Cal
     const need = opts.toX - opts.fromX;
     const sel = selectRun(need, tubeStock, { maxOverrunMm: opts.maxOverrunMm, preference: 'longest-first' });
     if (!sel.withinLimit)
-      flag({ level: 'warning', ruleId: 'L7-tube-selection', questionId: 'Q6',
+      flag({ level: 'warning', ruleId: 'L7-tube-selection', questionId: 'Q9',
         message: `${opts.label}: no stock combination fits ${fmtM(need)} within ${opts.maxOverrunMm}mm, so ${fmtRun(sel.pieces)} overruns by ${Math.round(sel.overrunMm)}mm.` });
     const order = opts.reverse ? [...sel.pieces].reverse() : sel.pieces;
     const pieces: RunPiece[] = [];
@@ -303,10 +341,10 @@ export function calculate(input: JobInput, overrides: Partial<Params> = {}): Cal
         fit('double', [id, standardAt(row, i, levels[0])], 'K4-boxed-handrail', `Kicker ${end} stop-end boxed handrail to ${row} standard.`,
           { lift: 0, row, end, pair: i + 1 });
     }
-    flag({ level: 'info', ruleId: 'K4-boxed-handrail', questionId: 'Q7',
+    flag({ level: 'info', ruleId: 'K4-boxed-handrail', questionId: 'Q4',
       message: 'Kicker boxed handrail follows the taught 13ft example (2 longitudinal + 2 stop-end tubes); doubles at every standard are assumed.' });
   }
-  flag({ level: 'info', ruleId: 'H6-kicker-intermediate', questionId: 'Q7', message: 'Intermediate kicker handrails ("where required") are not calculated yet.' });
+  flag({ level: 'info', ruleId: 'H6-kicker-intermediate', questionId: 'Q4', message: 'Intermediate kicker handrails ("where required") are not calculated yet.' });
 
   // ---- 13 (planned first, used by 9–11). Access plan -------------------------
   const landing = boarded[0];
@@ -327,7 +365,7 @@ export function calculate(input: JobInput, overrides: Partial<Params> = {}): Cal
   // ---- Lifts 1..n -----------------------------------------------------------
   const boardSel = selectRun(L, boardStock, { maxOverrunMm: P.maxTubeOverrunMm, preference: 'even' });
   if (!boardSel.withinLimit)
-    flag({ level: 'warning', ruleId: 'B3-board-selection', questionId: 'Q6',
+    flag({ level: 'warning', ruleId: 'B3-board-selection', questionId: 'Q9',
       message: `Boards: no stock combination fits ${fmtM(L)} within ${P.maxTubeOverrunMm}mm; ${fmtRun(boardSel.pieces)} overruns by ${Math.round(boardSel.overrunMm)}mm.` });
   const segments: { ft: number; start: number; end: number }[] = [];
   {
@@ -339,7 +377,8 @@ export function calculate(input: JobInput, overrides: Partial<Params> = {}): Cal
   }
   const supportsFor = (ft: number) => {
     const clear = ftToMm(ft) - 2 * P.boardOverhangMm;
-    const intervals = Math.max(1, Math.ceil((clear - EPS_MM) / P.boardSupportTargetMm), Math.ceil((clear - EPS_MM) / P.boardSupportMaxMm));
+    const target = Math.min(P.boardSupportTargetMm[input.duty], P.boardSupportMaxMm[input.duty]);
+    const intervals = Math.max(1, Math.ceil((clear - EPS_MM) / target));
     return intervals + 1;
   };
   const stopEndBoardFt = shortestStock(platformWidth, boardStock);
@@ -352,8 +391,25 @@ export function calculate(input: JobInput, overrides: Partial<Params> = {}): Cal
     layLedgers(lift);
     layStructuralTransoms(lift);
     if (!isBoarded(lift)) {
-      flag({ level: 'info', ruleId: 'L5-unboarded-lift', questionId: 'Q13',
-        message: `Lift ${lift} is unboarded: ledgers, structural transoms and bracing only.` });
+      flag({ level: 'info', ruleId: 'L5-unboarded-lift', questionId: 'Q11',
+        message: `Lift ${lift} is unboarded: ledgers, structural transoms, bracing${P.singleGuardrailOnUnboarded ? ' and a single guardrail' : ''}.` });
+      if (P.singleGuardrailOnUnboarded) {
+        const label = `Lift ${lift} outside single guardrail`;
+        const pieces = layRun({ role: 'handrail', ruleId: 'H1b-single-guardrail', lift, row: 'outside', fromX: 0, toX: L, reverse: lift % 2 === 0,
+          maxOverrunMm: P.maxTubeOverrunMm, label, z });
+        for (let i = 0; i < nPairs; i++)
+          fit('double', [pieceAt(pieces, pairX[i]), standardAt('outside', i, z + P.handrailAllowanceMm / 2)], 'H1b-single-guardrail',
+            `${label} to outside standard at pair ${i + 1}.`, { lift, row: 'outside', pair: i + 1, xMm: pairX[i] });
+        for (const end of ['left', 'right'] as const) {
+          const i = end === 'left' ? 0 : nPairs - 1;
+          const id = add({ kind: 'tube', role: 'stop-end-handrail', stockFt: endTubeFt, lengthMm: ftToMm(endTubeFt), requiredMm: endTubeReq,
+            position: { lift, end, pair: i + 1 }, ruleId: 'H1b-single-guardrail',
+            reason: `Lift ${lift} (unboarded) ${end} stop-end single guardrail across ${fmtM(endTubeReq)} → ${fmtFt(endTubeFt)}.` });
+          for (const row of ['outside', 'inside'] as Row[])
+            fit('double', [id, standardAt(row, i, z + P.handrailAllowanceMm / 2)], 'H1b-single-guardrail',
+              `Lift ${lift} ${end} stop-end single guardrail to ${row} stop-end standard.`, { lift, row, end, pair: i + 1 });
+        }
+      }
       continue;
     }
     const isLanding = lift === landing && ladder !== 'none';
@@ -376,13 +432,13 @@ export function calculate(input: JobInput, overrides: Partial<Params> = {}): Cal
         position: { lift, xMm: x, zMm: z }, ruleId: atJoint ? 'B2-butt-joints' : 'B1-board-support',
         reason: atJoint
           ? `Lift ${lift} board-support transom ${idx + 1}: second support at the butt joint so each board end has its own support.`
-          : `Lift ${lift} board-support transom ${idx + 1}: ${fmtFt(seg.ft)} board length needs ${supportsFor(seg.ft)} supports (≤${P.boardSupportTargetMm}mm apart, ${P.boardOverhangMm}mm overhang).` });
+          : `Lift ${lift} board-support transom ${idx + 1}: ${fmtFt(seg.ft)} board length needs ${supportsFor(seg.ft)} supports (≤${Math.min(P.boardSupportTargetMm[input.duty], P.boardSupportMaxMm[input.duty])}mm apart, ${P.boardOverhangMm}mm overhang).` });
       for (const row of ['inside', 'outside'] as Row[])
         fit('wrap', [id, pieceAt(ledgers[lift][row], x)], 'B1-board-support', `Lift ${lift} board-support transom ${idx + 1} to ${row} ledger.`,
           { lift, row, xMm: x, zMm: z });
     });
     if (segments.length > 1)
-      flag({ level: 'info', ruleId: 'B2-butt-joints', questionId: 'Q5',
+      flag({ level: 'info', ruleId: 'B2-butt-joints',
         message: `Boards ${fmtRun(boardSel.pieces)}: each board end at a butt joint has its own support transom (${supports.length} per boarded lift).` });
 
     // 9. Platform boards, with hatch boards replacing (not adding to) full boards
@@ -502,9 +558,9 @@ export function calculate(input: JobInput, overrides: Partial<Params> = {}): Cal
     }
     toeIds = [];
   }
-  flag({ level: 'info', ruleId: 'H4-droppers', questionId: 'Q8',
+  flag({ level: 'info', ruleId: 'H4-droppers', questionId: 'Q5',
     message: 'Droppers: one per stop end per boarded lift (when there are inside boards) and one at the front ladder opening edge are assumed.' });
-  flag({ level: 'warning', ruleId: 'H5-access-handrails', questionId: 'Q12',
+  flag({ level: 'warning', ruleId: 'H5-access-handrails', questionId: 'Q6',
     message: 'Short handrails around the ladder access and handrails protecting inside boards are not calculated yet.' });
 
   // ---- 12. Bracing -------------------------------------------------------------
@@ -517,7 +573,8 @@ export function calculate(input: JobInput, overrides: Partial<Params> = {}): Cal
       const req = Math.hypot(rowSpacing, h) + 2 * P.braceEndAllowanceMm;
       const ft = shortestStock(req, tubeStock)!;
       const bottomBoarded = lift - 1 >= 1 && isBoarded(lift - 1);
-      const fittings = bottomBoarded ? P.boardedBraceFittings : P.unboardedBraceFittings;
+      const touchesBoarded = bottomBoarded || isBoarded(lift);
+      const fittings = touchesBoarded ? P.boardedBraceFittings : P.unboardedBraceFittings;
       const id = add({ kind: 'tube', role: 'ledger-brace', stockFt: ft, lengthMm: ftToMm(ft), requiredMm: req,
         position: { lift, pair: i + 1, xMm: pairX[i], zMm: levels[lift - 1] }, ruleId: 'BR1-ledger-brace-positions',
         reason: `Ledger brace at pair ${i + 1} (pattern 1, 3, 5 … + final pair), ${liftName(lift - 1).toLowerCase()} to lift ${lift}: diagonal ${fmtM(Math.hypot(rowSpacing, h))} + ${P.braceEndAllowanceMm}mm each end → ${fmtFt(ft)}.` });
@@ -529,7 +586,7 @@ export function calculate(input: JobInput, overrides: Partial<Params> = {}): Cal
         // a double clamps to the ledger; a swivel clamps to the standard
         const target = e.f === 'double' ? pieceAt(ledgers[e.lvl][e.row], pairX[i]) : standardAt(e.row, i, e.z);
         fit(e.f, [id, target], 'BR2-ledger-brace-fittings',
-          `Ledger brace at pair ${i + 1}, lift ${lift}: ${e.f} at the ${e.which} end${bottomBoarded && e.which === 'lower' ? ' (lower end on a boarded lift, where the boards obstruct a double)' : ''}.`,
+          `Ledger brace at pair ${i + 1}, lift ${lift}: ${e.f} at the ${e.which} end${touchesBoarded ? ' (brace on a boarded lift: swivel to the standard, clear of the boards and toe board)' : ' (unboarded: right-angle coupler to the ledger)'}.`,
           { lift, pair: i + 1, row: e.row, zMm: e.z });
       }
     }
@@ -559,10 +616,10 @@ export function calculate(input: JobInput, overrides: Partial<Params> = {}): Cal
           { lift, row: 'outside', pair: e.i + 1, zMm: e.z }));
     }
   }
-  flag({ level: 'info', ruleId: 'BR3-sway', questionId: 'Q10',
-    message: `Sway bracing: ${swaySets} line(s) (one per ${P.swayEveryBays} bays), one brace per lift, swivel each end (fittings assumed).` });
-  flag({ level: 'info', ruleId: 'BR2-ledger-brace-fittings', questionId: 'Q9',
-    message: `Ledger braces at pairs ${bracedPairs.map((i) => i + 1).join(', ')} in every lift. Lower end on a boarded lift: ${P.boardedBraceFittings.lower} (lower) + ${P.boardedBraceFittings.upper} (upper); otherwise ${P.unboardedBraceFittings.lower} + ${P.unboardedBraceFittings.upper}.` });
+  flag({ level: 'info', ruleId: 'BR3-sway', questionId: 'Q12',
+    message: `Façade bracing: ${swaySets} line(s) (one per ${P.swayEveryBays} bays), one brace per lift up to the top lift, swivel to the standards (brace form assumed).` });
+  flag({ level: 'info', ruleId: 'BR2-ledger-brace-fittings',
+    message: `Ledger braces at pairs ${bracedPairs.map((i) => i + 1).join(', ')} in every lift. Braces with an end on a boarded lift: ${P.boardedBraceFittings.lower} + ${P.boardedBraceFittings.upper}; unboarded panels: ${P.unboardedBraceFittings.lower} + ${P.unboardedBraceFittings.upper}.` });
 
   // ---- 13. Access --------------------------------------------------------------
   const ladderStock = (rise: number) => {
@@ -593,10 +650,10 @@ export function calculate(input: JobInput, overrides: Partial<Params> = {}): Cal
         fit('double', [supId, standardAt('outside', k, levels[landing] - 500)], 'A7-ladder-support', 'Ladder-support tube fixing (2 doubles assumed).',
           { lift: landing, end: groundEnd });
       if (stopEndAccess)
-        flag({ level: 'warning', ruleId: 'A4-stop-end-access', questionId: 'Q12',
+        flag({ level: 'warning', ruleId: 'A4-stop-end-access', questionId: 'Q6',
           message: `Stop-end access: on lift ${landing} the gate replaces the ${stopEndAccess} stop-end handrails and toe board; ladder-support tube assumed as for front access.` });
     } else {
-      flag({ level: 'warning', ruleId: 'A5-internal-access', questionId: 'Q12', message: 'Internal access: ground ladder through a hatch in the landing lift; no gate or ladder-support tube.' });
+      flag({ level: 'warning', ruleId: 'A5-internal-access', questionId: 'Q6', message: 'Internal access: ground ladder through a hatch in the landing lift; no gate or ladder-support tube.' });
     }
     // ladders between boarded lifts (through the hatches)
     for (let k = 1; k < boarded.length; k++) {
@@ -611,18 +668,57 @@ export function calculate(input: JobInput, overrides: Partial<Params> = {}): Cal
       add({ kind: 'equipment', role: 'ladder', stockM: mm, position: { lift: to, end: hatchEnd[to] }, ruleId: 'A6-ladders',
         reason: `Lift ${from} to lift ${to} through the hatch (${fmtM(r)} rise ÷ sin ${P.ladderAngleDeg}° + ${fmtM(P.ladderProjectionMm)}) = ${fmtM(rq)} → ${mm}m ladder.` });
     }
-    flag({ level: 'info', ruleId: 'A6-ladders', questionId: 'Q11', message: 'Ladder lengths use 75° and 1.05m projection; check length, projection, angle and securing separately.' });
+    flag({ level: 'info', ruleId: 'A6-ladders', questionId: 'Q8', message: `Ladder lengths use 75° (1 in 4) and ${fmtM(P.ladderProjectionMm)} above the landing; ladder stock sizes are assumed. Tie the ladders.` });
+    if (ladder !== 'internal' && levels[landing] > P.externalLadderMaxMm + EPS_MM)
+      flag({ level: 'warning', ruleId: 'A6b-ladder-limits',
+        message: `External ladder to ${fmtM(levels[landing])}: NASC SG25 recommends external ladders only to the first and second lift (max ${fmtM(P.externalLadderMaxMm)}).` });
+    for (let k = 1; k < boarded.length; k++)
+      if (boarded[k] - boarded[k - 1] > P.internalLadderMaxLifts)
+        flag({ level: 'warning', ruleId: 'A6b-ladder-limits',
+          message: `Internal ladder from lift ${boarded[k - 1]} to ${boarded[k]} climbs more than ${P.internalLadderMaxLifts} lifts without a rest platform (NASC SG25).` });
+    if (L > P.accessPointMaxSpacingMm)
+      flag({ level: 'warning', ruleId: 'A6b-ladder-limits',
+        message: `Run of ${fmtM(L)}: NASC SG25 advises access points no more than ${fmtM(P.accessPointMaxSpacingMm)} apart. Only one access point is calculated.` });
   }
 
   // ---- 15. Ties, rakers, extras -------------------------------------------------
-  if (input.ties && input.ties > 0)
+  // Tie positions: estimate from public minimums (T1). Alternate lifts, ≤4m apart, first ≤3m, at ledger-braced pairs.
+  const tieLifts: number[] = [];
+  {
+    // Greedy: tie at a lift when the next lift up would be too far above the last tie (or the base).
+    let lastLevel = 0;
+    for (let lift = 1; lift <= input.lifts; lift++) {
+      const limit = tieLifts.length === 0 ? P.tieFirstMaxMm : P.tieMaxVerticalMm;
+      const next = lift < input.lifts ? levels[lift + 1] : undefined;
+      if ((next === undefined && tieLifts.length === 0) || (next !== undefined && next - lastLevel > limit + EPS_MM)) {
+        tieLifts.push(lift);
+        lastLevel = levels[lift];
+      }
+    }
+    // Compliance sheet wording: "tied at alternate lifts ... and at the top lift".
+    if (tieLifts[tieLifts.length - 1] !== input.lifts) tieLifts.push(input.lifts);
+    if (levels[tieLifts[0]] > P.tieFirstMaxMm + EPS_MM)
+      flag({ level: 'warning', ruleId: 'T1-ties', questionId: 'Q7', message: `First tie level ${fmtM(levels[tieLifts[0]])} is more than ${fmtM(P.tieFirstMaxMm)} above the base.` });
+  }
+  const tieEstimate = tieLifts.length * bracedPairs.length;
+  if (input.ties && input.ties > 0) {
     add({ kind: 'equipment', role: 'tie', qty: input.ties, position: {}, ruleId: 'T1-ties',
-      reason: `${input.ties} ties as entered. Tie type, tubes and fittings not designed by the engine.` });
-  flag({ level: 'warning', ruleId: 'T1-ties', questionId: 'Q14',
-    message: 'Ties are not designed: tie positions, tie tubes and tie fittings are not in this list. Tie spacing depends on loading, sheeting, height and exposure.' });
+      reason: `${input.ties} ties as entered (guidance-based estimate would be ${tieEstimate}). Tie type, tubes and fittings not calculated.` });
+  } else if (P.estimateTies) {
+    add({ kind: 'equipment', role: 'tie', qty: tieEstimate, position: {}, ruleId: 'T1-ties',
+      reason: `Estimated tie positions: lifts ${tieLifts.join(', ')} (alternate lifts and the top lift, ≤${fmtM(P.tieMaxVerticalMm)} apart, first ≤${fmtM(P.tieFirstMaxMm)}) × ledger-braced pairs ${bracedPairs.map((i) => i + 1).join(', ')} = ${tieEstimate}.` });
+  }
+  flag({ level: 'warning', ruleId: 'T1-ties', questionId: 'Q7',
+    message: `Ties: ${input.ties ? `${input.ties} as entered` : `${tieEstimate} positions estimated from public minimums`}. The tie pattern must come from the compliance sheet or a design (sheeting, netting, height and exposure change it). Tie type, tie tubes and fittings are not in this list.` });
+  if (input.insideGapMm === undefined)
+    flag({ level: 'info', ruleId: 'H5-access-handrails', questionId: 'Q6',
+      message: `Gap to the building not entered. SG4:22 p15: inside gaps over ${P.insideGapLimitMm}mm need guardrails like the outside face (not calculated).` });
+  else if (input.insideGapMm > P.insideGapLimitMm)
+    flag({ level: 'warning', ruleId: 'H5-access-handrails', questionId: 'Q6',
+      message: `Gap to the building ${input.insideGapMm}mm is over ${P.insideGapLimitMm}mm: inside edge protection is needed (SG4:22 p15). Not calculated yet.` });
   if (input.insideBoards > P.rakerInsideBoardTrigger)
     flag({ level: 'unsupported', ruleId: 'R1-rakers',
-      message: `${input.insideBoards} inside boards (more than ${P.rakerInsideBoardTrigger}): inside rakers and check fittings may be required. Not calculated: needs a design.` });
+      message: `${input.insideBoards} inside boards (more than ${P.rakerInsideBoardTrigger}, beyond TG20:21 compliance sheets): inside rakers and check fittings may be required. Not calculated: needs a design.` });
   for (const x of input.extras ?? [])
     if (x.qty > 0) add({ kind: 'equipment', role: 'extra', name: x.name, qty: x.qty, position: {}, ruleId: 'X1-extras', reason: `${x.name}: quantity entered by user.` });
   flag({ level: 'info', ruleId: 'G4-standard-pairs', message: 'Straight run only: corners and returns are not calculated yet.' });

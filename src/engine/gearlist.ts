@@ -19,7 +19,7 @@ const EQUIPMENT: Record<string, { category: GearLine['category']; item: string }
   ladder: { category: 'Access', item: 'Ladder' },
   'ladder-gate': { category: 'Access', item: 'Ladder gates' },
   'ladder-hatch': { category: 'Access', item: 'Ladder hatch openings' },
-  tie: { category: 'Additional equipment', item: 'Ties (as entered)' },
+  tie: { category: 'Additional equipment', item: 'Tie positions (estimate or as entered)' },
 };
 const CATEGORY_ORDER: GearLine['category'][] = ['Tubes', 'Boards', 'Fittings', 'Base plates & sole boards', 'Access', 'Additional equipment'];
 

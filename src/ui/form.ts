@@ -21,6 +21,7 @@ export interface FormState {
   boardedLifts: number[];
   ladder: LadderPosition | '';
   ties: string;
+  insideGapMm: string;
   extras: Record<string, string>;
   notes: string;
 }
@@ -33,7 +34,7 @@ export const EXTRA_ITEMS = [
 export const blankForm = (): FormState => ({
   jobName: '', customer: '', address: '', scaffoldType: 'independent', duty: '', length: '', lengthUnit: 'ft',
   outsideBoards: '', insideBoards: '', rowSpacingMm: '', maxBayM: '', lifts: '', kickerMm: '', liftHeightM: '', liftHeightsM: '',
-  boardedLifts: [], ladder: '', ties: '', extras: {}, notes: '',
+  boardedLifts: [], ladder: '', ties: '', insideGapMm: '', extras: {}, notes: '',
 });
 
 /** The taught everyday set-up, filled only when the user presses the button. */
@@ -75,6 +76,7 @@ export function toJobInput(f: FormState): { input?: JobInput; missing: string[] 
     rowSpacingMm: f.rowSpacingMm.trim() ? num(f.rowSpacingMm) : undefined,
     maxBayMm: f.maxBayM.trim() ? Math.round(num(f.maxBayM) * 1000) : undefined,
     ties: f.ties.trim() ? num(f.ties) : undefined,
+    insideGapMm: f.insideGapMm?.trim() ? num(f.insideGapMm) : undefined,
     extras: Object.entries(f.extras).map(([name, q]) => ({ name, qty: Number(q) || 0 })).filter((x) => x.qty > 0),
   };
   return { input, missing };

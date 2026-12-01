@@ -79,6 +79,10 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--n
 .badge { font-size: 11px; font-weight: 700; border-radius: 8px; padding: 2px 7px; text-transform: uppercase; letter-spacing: 0.3px; white-space: nowrap; }
 .badge.confirmed { background: #dcefdc; color: #1c6b2a; }
 .badge.example { background: #dde9f8; color: var(--navy-2); }
+.badge.sg4 { background: #e7e0f5; color: #4b2d83; }
+.badge.guidance { background: #dff1f1; color: #11605f; }
+.rule-sources { font-size: 12px; color: #55606e; margin-top: 4px; word-break: break-word; }
+.rule-sources a { color: var(--navy-2); }
 .badge.assumption { background: var(--amber-bg); color: #7a5200; border: 1px solid var(--amber); }
 .qref { font-size: 11px; font-weight: 700; color: var(--white); background: var(--navy-2); border-radius: 6px; padding: 1px 6px; margin-left: 4px; }
 .why { list-style: none; margin: 0; padding: 4px 12px 12px 66px; font-size: 14px; }

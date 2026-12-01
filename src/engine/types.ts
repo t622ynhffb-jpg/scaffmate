@@ -15,7 +15,7 @@ export type LadderPosition =
   | 'none';
 
 /** How a rule is known, matching the labels used in the owner's handover spec. */
-export type RuleStatus = 'confirmed' | 'example' | 'assumption';
+export type RuleStatus = 'confirmed' | 'example' | 'sg4' | 'guidance' | 'assumption';
 
 export interface JobInput {
   /** Overall run length, end to end of the boards/ledgers (see Q1), mm. */
@@ -35,6 +35,8 @@ export interface JobInput {
   rowSpacingMm?: number;
   /** Optional override of the maximum bay length, mm. */
   maxBayMm?: number;
+  /** Gap between the inside edge of the platform and the building, mm (SG4:22 p15: over 225mm needs inside edge protection). */
+  insideGapMm?: number;
   /** Number of ties entered by the user (engine does not design ties). */
   ties?: number;
   /** User-selected additional equipment with user quantities. */

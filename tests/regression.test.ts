@@ -187,32 +187,47 @@ describe('16ft independent, three boarded lifts (§21, owner says verify before 
   });
 });
 
-describe('Taught 3-lift standard extensions (§6, §19, §20) — open question Q3', () => {
+describe('3-lift standards: owner rule 16/10 with the opposite on top (confirmed 1 Dec 2026)', () => {
   /*
-   * The taught examples use 16ft+16ft and 10ft+21ft standards (31-32ft). With a 200mm kicker,
-   * 2m lifts and 1.1m handrail, three lifts need only 7.3m, so the minimum-stock rule gives
-   * 16+8 and 10+16. That mismatch is Q3 in QUESTIONS.md. These tests pin down both facts:
-   * the rule as implemented, and that the SAME rule reproduces the taught pattern if the top
-   * handrail is at about 9.3m (e.g. taller lifts or a fourth lift). No quantity is hardcoded.
+   * OWNER RULE CHANGE, not a loosened test. The spec's 3-lift examples used 16+16 / 10+21 and the old
+   * tests pinned that (under a 9.3m hypothesis). The owner has since answered: "3 lifts 16 10 16 /
+   * 10 16 10 with the opposite on top", i.e. outside starters 16,10,16..., inside 10,16,10..., a 10ft
+   * on every 16ft starter and a 16ft on every 10ft. Every standard is 26ft (7.925m) against 7.3m
+   * required, joints 6ft (1.83m) apart. The old 16+16 / 10+21 combination is now what the GENERAL
+   * rule produces at 4 lifts (9.3m), tested below and flagged as needing the owner's confirmation.
    */
-  it('with 2m lifts, full-height positions get the shortest extensions that reach 7.3m', () => {
+  it('8ft light-duty 3-lift job: every column is 16+10 or 10+16 in a checkerboard', () => {
     const r = run({ lengthMm: ft(8), duty: 'light', lifts: 3, boardedLifts: [1, 2, 3] });
-    const cols = [...standardColumns(r).values()].map((c) => c.map((p) => p.stockFt));
-    expect(cols.sort()).toEqual([[10, 16], [10, 16], [16, 8], [16, 8]].sort());
+    expect(r.geometry!.fullHeightRequiredMm).toBe(7300);
+    const cols = standardColumns(r);
+    expect(cols.get('outside|1')!.map((p) => p.stockFt)).toEqual([16, 10]);
+    expect(cols.get('inside|1')!.map((p) => p.stockFt)).toEqual([10, 16]);
+    expect(cols.get('outside|2')!.map((p) => p.stockFt)).toEqual([10, 16]);
+    expect(cols.get('inside|2')!.map((p) => p.stockFt)).toEqual([16, 10]);
+    for (const col of cols.values()) expect(col[0].ruleId).toBe('S5-three-lift-pattern');
   });
-  it('with the top handrail at 9.3m the rule reproduces 16+16 and 10+21 (8ft example, all positions full height)', () => {
+  it('13ft 3-lift job: all six columns (intermediate inside included) are 26ft, alternating along and across', () => {
+    const r = run({ lengthMm: ft(13), lifts: 3, boardedLifts: [1, 2, 3] });
+    const cols = standardColumns(r);
+    expect(cols.size).toBe(6);
+    expect(cols.get('outside|1')!.map((p) => p.stockFt)).toEqual([16, 10]);
+    expect(cols.get('outside|2')!.map((p) => p.stockFt)).toEqual([10, 16]);
+    expect(cols.get('outside|3')!.map((p) => p.stockFt)).toEqual([16, 10]);
+    expect(cols.get('inside|1')!.map((p) => p.stockFt)).toEqual([10, 16]);
+    expect(cols.get('inside|2')!.map((p) => p.stockFt)).toEqual([16, 10]);
+    expect(cols.get('inside|3')!.map((p) => p.stockFt)).toEqual([10, 16]);
+  });
+  it('3-lift lifts too tall for 26ft fall back to the general rule with a flag', () => {
     const r = run({ lengthMm: ft(8), duty: 'light', lifts: 3, boardedLifts: [1, 2, 3], liftHeightsMm: [2667, 2667, 2666] });
+    expect(r.geometry!.fullHeightRequiredMm).toBe(9300);
+    expect(r.flags.some((f) => f.ruleId === 'S5-three-lift-pattern' && f.level === 'warning')).toBe(true);
+  });
+  it('4 lifts at 2m (9.3m): general rule gives 16+16 / 10+21 (the spec\'s old pattern), flagged for confirmation', () => {
+    const r = run({ lengthMm: ft(8), duty: 'light', lifts: 4, boardedLifts: [1, 2, 3, 4] });
     expect(r.geometry!.fullHeightRequiredMm).toBe(9300);
     const cols = [...standardColumns(r).values()].map((c) => c.map((p) => p.stockFt));
     expect(cols.sort()).toEqual([[10, 21], [10, 21], [16, 16], [16, 16]].sort());
-  });
-  it('13ft example: full-height positions are 16+16 / 10+21 under the same 9.3m hypothesis', () => {
-    const r = run({ lengthMm: ft(13), lifts: 3, boardedLifts: [1, 2, 3], liftHeightsMm: [2667, 2667, 2666] });
-    for (const [key, col] of standardColumns(r)) {
-      if (key === 'inside|2') continue; // intermediate inside: see Q4
-      const s = col.map((p) => p.stockFt);
-      expect([[16, 16], [10, 21]]).toContainEqual(s);
-    }
+    expect(r.flags.some((f) => f.ruleId === 'S5b-stagger-general' && f.questionId === 'Q1')).toBe(true);
   });
 });
 
@@ -227,7 +242,10 @@ describe('Ladder to an upper lift past an unboarded first lift (§15)', () => {
   it('puts the gate at the landing and no gate, boards or handrails on the bypassed first lift', () => {
     expect(ofRole(r, 'ladder-gate').map((g) => g.position.lift)).toEqual([2]);
     const lift1 = r.components.filter((c) => c.position.lift === 1 && c.kind !== 'fitting');
-    expect(new Set(lift1.map((c) => c.role))).toEqual(new Set(['ledger', 'structural-transom', 'ledger-brace', 'sway-brace']));
+    // Since the guidance update, unboarded lifts carry a single guardrail (rule H1b, TG20 compliance sheet:
+    // "Single guard rails at unboarded lifts"). The spec only forbids an unnecessary GATE here.
+    expect(new Set(lift1.map((c) => c.role))).toEqual(new Set(['ledger', 'structural-transom', 'ledger-brace', 'sway-brace', 'handrail', 'stop-end-handrail']));
+    expect(lift1.filter((c) => c.role.includes('handrail')).every((c) => c.ruleId === 'H1b-single-guardrail')).toBe(true);
   });
 });
 
@@ -244,6 +262,9 @@ describe('Brace fittings on fully boarded lifts (§11)', () => {
       expect(f).not.toEqual(['double', 'double']);
       expect(f).toContain('swivel');
     }
+  });
+  it('braces touching a boarded lift are swivel + swivel (TG20 guidance, within the owner\'s allowed options)', () => {
+    for (const b of braces) expect(fittingsOf(b.id).map((x) => x.role).sort()).toEqual(['swivel', 'swivel']);
   });
   it('gives every brace exactly two connection fittings', () => {
     for (const b of [...braces, ...ofRole(r, 'sway-brace')]) expect(fittingsOf(b.id)).toHaveLength(2);
@@ -264,5 +285,33 @@ describe('Hatch boards and BRCs (§16)', () => {
       expect(ofRole(r, 'hatch-board', lift)).toHaveLength(2);
       expect(ofRole(r, 'brc', lift)).toHaveLength(1);
     }
+  });
+});
+
+describe('Researched guidance rules', () => {
+  it('heavy duty: board-support transoms no more than 0.9m apart', () => {
+    const r = run({ lengthMm: ft(26), duty: 'heavy', lifts: 1, boardedLifts: [1] });
+    const xs = ofRole(r, 'board-transom', 1).map((c) => c.position.xMm!).sort((a, b) => a - b);
+    for (let k = 1; k < xs.length; k++) expect(xs[k] - xs[k - 1]).toBeLessThanOrEqual(900 + 1);
+    const g = run({ lengthMm: ft(26), duty: 'general', lifts: 1, boardedLifts: [1] });
+    expect(ofRole(r, 'board-transom', 1).length).toBeGreaterThan(ofRole(g, 'board-transom', 1).length);
+  });
+  it('light duty 8ft with 2 inside boards: keeps the owner\'s 2.4m bay but flags the TG20 conflict', () => {
+    const r = run({ lengthMm: ft(8), duty: 'light', lifts: 3, boardedLifts: [1, 2, 3], insideBoards: 2 });
+    expect(r.geometry!.bays.length).toBe(1);
+    expect(r.flags.some((f) => f.ruleId === 'G2b-light-bay-conditions' && f.level === 'warning')).toBe(true);
+  });
+  it('estimates tie positions at alternate lifts × ledger-braced pairs when no count is entered', () => {
+    const r = run({ lengthMm: ft(26), lifts: 3, boardedLifts: [1, 2, 3] });
+    const pairs = new Set(ofRole(r, 'ledger-brace').map((b) => b.position.pair)).size;
+    expect(r.gearList.find((l) => l.key === 'equip-tie')?.qty).toBe(2 * pairs); // lifts 1 and 3
+  });
+  it('flags lifts taller than the compliance-sheet limits', () => {
+    const r = run({ lifts: 2, boardedLifts: [1, 2], liftHeightsMm: [2000, 2500] });
+    expect(r.flags.some((f) => f.ruleId === 'G7-lift-height-limits')).toBe(true);
+  });
+  it('flags an inside gap over 225mm (SG4:22 p15)', () => {
+    const r = run({ insideGapMm: 300 });
+    expect(r.flags.some((f) => f.ruleId === 'H5-access-handrails' && f.level === 'warning' && /225mm/.test(f.message))).toBe(true);
   });
 });

@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
-import { RULE_BY_ID, calculate } from '../engine';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { RULE_BY_ID, SOURCES, calculate } from '../engine';
 import type { CalcResult, GearLine, RuleStatus } from '../engine';
 import { EXTRA_ITEMS, blankForm, taughtSetup, toJobInput, type FormState } from './form';
 import { loadJobs, saveJobs, type SavedJob } from './storage';
@@ -7,6 +7,8 @@ import { loadJobs, saveJobs, type SavedJob } from './storage';
 const STATUS_LABEL: Record<RuleStatus, string> = {
   confirmed: 'Confirmed rule',
   example: 'Taught example',
+  sg4: 'SG4:22 (owner-supplied)',
+  guidance: 'TG20 / guidance (public source)',
   assumption: 'Assumption – check',
 };
 
@@ -40,6 +42,15 @@ function GearRow({ line, loading }: { line: GearLine; loading: boolean }) {
                 {RULE_BY_ID[c.ruleId]?.question && <span className="qref">{RULE_BY_ID[c.ruleId].question}</span>}
               </div>
               <div className="rule-text">{RULE_BY_ID[c.ruleId]?.text}</div>
+              {(RULE_BY_ID[c.ruleId]?.sources ?? []).length > 0 && (
+                <div className="rule-sources">Source: {(RULE_BY_ID[c.ruleId].sources ?? []).map((k) => {
+                  const v = (SOURCES as Record<string, string>)[k];
+                  const m = /^(https?:\S+)\s*(.*)$/.exec(v);
+                  return m
+                    ? <a key={k} href={m[1]} target="_blank" rel="noreferrer">{m[2] ? m[2].replace(/^\(|\)$/g, '') : new URL(m[1]).hostname}</a>
+                    : <span key={k}>{v}</span>;
+                }).reduce<ReactNode[]>((acc, el, i) => (i ? [...acc, '; ', el] : [el]), [])}</div>
+              )}
               <ul className="reasons">
                 {c.reasons.slice(0, 6).map((r) => (
                   <li key={r}>{r}</li>
@@ -271,7 +282,10 @@ export function App() {
                 <option value="none">No ladder</option>
               </select>
             </Field>
-            <Field label="Ties" hint="Your count; not designed by the app">
+            <Field label="Gap to building (mm)" hint="Optional; over 225mm needs inside guardrails">
+              <input inputMode="numeric" value={form.insideGapMm ?? ''} onChange={(e) => set('insideGapMm', e.target.value)} />
+            </Field>
+            <Field label="Ties" hint="Optional; blank = estimated positions">
               <input inputMode="numeric" value={form.ties} onChange={(e) => set('ties', e.target.value)} />
             </Field>
             <Field label="Width between rows (mm)" hint="Optional override">
