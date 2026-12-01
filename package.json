@@ -1,24 +1,30 @@
 {
-  "name": "app",
-  "version": "1.0.0",
-  "description": "",
-  "main": "index.js",
+  "name": "scaffmate",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Rule-based gear-list calculator for UK tube-and-fitting independent scaffolds",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "dev": "vite",
+    "build": "tsc -p . && vite build",
+    "preview": "vite preview --port 4173",
+    "test": "vitest run",
+    "typecheck": "tsc -p .",
+    "screenshots": "node scripts/screenshots.mjs",
+    "examples": "vite-node scripts/examples.ts"
   },
-  "keywords": [],
-  "author": "",
-  "license": "ISC",
-  "type": "commonjs",
   "devDependencies": {
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.0",
     "playwright": "^1.65.1",
-    "react": "^19.3.1",
-    "react-dom": "^19.3.1",
     "typescript": "^7.0.2",
     "vite": "^8.4.0",
+    "vite-node": "^6.0.0",
     "vitest": "^5.1.2"
+  },
+  "dependencies": {
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
   }
 }

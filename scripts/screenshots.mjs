@@ -1,0 +1,80 @@
+// Builds nothing: run `npm run build` first. Serves dist/ with `vite preview`, drives the UI in
+// headless Chromium and saves PNGs to ../screenshots. Also checks that a saved job survives a reload.
+import { spawn } from 'node:child_process';
+import { mkdirSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { chromium } from 'playwright';
+
+const OUT = resolve(process.cwd(), '../screenshots');
+mkdirSync(OUT, { recursive: true });
+const PORT = 4173;
+const server = spawn(resolve('node_modules/.bin/vite'), ['preview', '--port', String(PORT), '--strictPort'], { stdio: 'pipe' });
+await new Promise((res, rej) => {
+  server.stdout.on('data', (d) => d.toString().includes(String(PORT)) && res());
+  server.on('exit', (c) => rej(new Error(`preview exited ${c}`)));
+  setTimeout(() => rej(new Error('preview timeout')), 20000);
+});
+
+async function fillJob(page, j) {
+  console.error('filling', j.name);
+  await page.getByRole('button', { name: 'New job' }).click();
+  await page.getByLabel('Job name').fill(j.name);
+  await page.getByLabel('Customer').fill(j.customer);
+  await page.getByLabel('Address').fill(j.address);
+  await page.getByLabel('Length', { exact: true }).fill(String(j.lengthFt));
+  await page.getByLabel('Number of lifts').fill(String(j.lifts));
+  await page.getByRole('button', { name: 'Fill taught set-up' }).click();
+}
+
+const browser = await chromium.launch();
+const results = {};
+try {
+  for (const vp of [{ name: 'desktop', width: 1280, height: 900 }, { name: 'mobile', width: 390, height: 844 }]) {
+    const ctx = await browser.newContext({ viewport: { width: vp.width, height: vp.height }, deviceScaleFactor: vp.name === 'mobile' ? 2 : 1 });
+    const page = await ctx.newPage();
+    page.setDefaultTimeout(15000);
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(String(e)));
+    await page.goto(`http://localhost:${PORT}/`);
+
+    // new job opens blank
+    results[`${vp.name}-blank-length`] = await page.getByLabel('Length', { exact: true }).inputValue();
+
+    await fillJob(page, { name: '26ft one-lift (spec example)', customer: 'Example', address: 'Test street', lengthFt: 26, lifts: 1 });
+    await page.getByRole('button', { name: /13ft tube/ }).click();
+    if (vp.name === 'desktop') {
+      await page.screenshot({ path: `${OUT}/26ft-one-lift-desktop.png`, fullPage: true });
+    } else {
+      await page.locator('section.out').screenshot({ path: `${OUT}/26ft-one-lift-mobile.png` });
+    }
+    results[`${vp.name}-26ft-lines`] = await page.locator('.gear-row .gear-head').allInnerTexts();
+
+    if (vp.name === 'desktop') {
+      await page.getByRole('button', { name: 'Save job' }).click();
+      await fillJob(page, { name: '60ft four-lift', customer: 'Example', address: 'High street', lengthFt: 60, lifts: 4 });
+      await page.getByRole('button', { name: /Doubles/ }).click();
+      await page.screenshot({ path: `${OUT}/60ft-four-lift-desktop.png`, fullPage: true });
+      results['60ft-lines'] = await page.locator('.gear-row .gear-head').allInnerTexts();
+      await page.getByRole('button', { name: 'Save job' }).click();
+
+      await fillJob(page, { name: '13ft three-lift (spec example)', customer: 'Example', address: 'Mill lane', lengthFt: 13, lifts: 3 });
+      await page.getByLabel('Loading quantities (round up to 5)').check();
+      await page.screenshot({ path: `${OUT}/13ft-three-lift-loading-desktop.png`, fullPage: true });
+
+      // reload and reopen the first saved job: it must come back with the same gear list
+      await page.reload();
+      const opts = await page.getByLabel('Saved jobs').locator('option').allInnerTexts();
+      results['saved-options'] = opts;
+      const firstValue = await page.getByLabel('Saved jobs').locator('option').nth(2).getAttribute('value');
+      await page.getByLabel('Saved jobs').selectOption(firstValue);
+      results['reopened-name'] = await page.getByLabel('Job name').inputValue();
+      results['reopened-lines'] = await page.locator('.gear-row .gear-head').allInnerTexts();
+    }
+    results[`${vp.name}-page-errors`] = errors;
+    await ctx.close();
+  }
+} finally {
+  await browser.close();
+  server.kill();
+}
+console.log(JSON.stringify(results, null, 2));
