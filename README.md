@@ -39,7 +39,8 @@ src/engine/
   stock.ts      ← stock lengths in feet, physical lengths in mm, run selection
   gearlist.ts   ← counts components into the gear list (nothing else)
   types.ts
-src/ui/         ← React page (form, saved jobs, gear list with "why" for every line)
+src/ui/         ← React page: 1 Job Setup / 2 Scaffold & Loadout tabs, steppers, lift cards,
+                  saved jobs, CSV and Print/PDF, gear list with "why" for every line
 tests/          ← regression tests from the owner's examples and invariant tests
 QUESTIONS.md    ← open construction-rule questions for the owner
 ```
@@ -50,6 +51,7 @@ Status tags (shown on every expanded gear line):
 | --- | --- |
 | Confirmed rule | The owner stated it (spec or later answers). |
 | Taught example | Taken from one of the owner's worked examples. |
+| From your photos | Read from the owner's site photos (ladder halo); awaiting his check. |
 | SG4:22 (owner-supplied) | From the NASC SG4:22 PDF the owner supplied, with page reference. |
 | TG20 / guidance (public source) | From public TG20 summaries, compliance sheets, NASC/HSE material; the URL is on the line. Not owner-confirmed. |
 | Assumption | Labelled default where nothing settles it; asked in `QUESTIONS.md`. |

@@ -18,11 +18,13 @@ await new Promise((res, rej) => {
 async function fillJob(page, j) {
   console.error('filling', j.name);
   await page.getByRole('button', { name: 'New job' }).click();
+  await page.getByRole('tab', { name: /Job Setup/ }).click();
   await page.getByLabel('Job name').fill(j.name);
   await page.getByLabel('Customer').fill(j.customer);
   await page.getByLabel('Address').fill(j.address);
+  await page.getByRole('button', { name: /Next: Scaffold/ }).click();
   await page.getByLabel('Length', { exact: true }).fill(String(j.lengthFt));
-  await page.getByLabel('Number of lifts').fill(String(j.lifts));
+  await page.getByLabel('Number of lifts', { exact: true }).fill(String(j.lifts));
   await page.getByRole('button', { name: 'Fill taught set-up' }).click();
 }
 
@@ -37,8 +39,9 @@ try {
     page.on('pageerror', (e) => errors.push(String(e)));
     await page.goto(`http://localhost:${PORT}/`);
 
-    // new job opens blank
-    results[`${vp.name}-blank-length`] = await page.getByLabel('Length', { exact: true }).inputValue();
+    // new job opens blank on the Job Setup tab
+    results[`${vp.name}-blank-jobname`] = await page.getByLabel('Job name').inputValue();
+    if (vp.name === 'desktop') await page.screenshot({ path: `${OUT}/job-setup-tab-desktop.png`, fullPage: true });
 
     await fillJob(page, { name: '26ft one-lift (spec example)', customer: 'Example', address: 'Test street', lengthFt: 26, lifts: 1 });
     await page.getByRole('button', { name: /13ft tube/ }).click();
@@ -65,6 +68,11 @@ try {
       await page.getByRole('button', { name: /16ft tube/ }).click();
       await page.getByRole('button', { name: /Swivels/ }).click();
       await page.screenshot({ path: `${OUT}/13ft-three-lift-rules-expanded-desktop.png`, fullPage: true });
+      await page.getByRole('button', { name: /16ft tube/ }).click();
+      await page.getByRole('button', { name: /Swivels/ }).click();
+      await page.getByRole('button', { name: /28in butt/ }).click();
+      await page.getByRole('button', { name: /Anchor ties/ }).click();
+      await page.screenshot({ path: `${OUT}/13ft-three-lift-halo-ties-expanded-desktop.png`, fullPage: true });
 
       // reload and reopen the first saved job: it must come back with the same gear list
       await page.reload();
@@ -72,6 +80,7 @@ try {
       results['saved-options'] = opts;
       const firstValue = await page.getByLabel('Saved jobs').locator('option').nth(2).getAttribute('value');
       await page.getByLabel('Saved jobs').selectOption(firstValue);
+      await page.getByRole('tab', { name: /Job Setup/ }).click();
       results['reopened-name'] = await page.getByLabel('Job name').inputValue();
       results['reopened-lines'] = await page.locator('.gear-row .gear-head').allInnerTexts();
     }
