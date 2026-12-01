@@ -12,6 +12,7 @@ const FITTING_NAMES: Record<string, string> = {
   sleeve: 'Sleeves',
   spigot: 'Spigots (joint pins)',
   brc: 'BRCs (board retaining clips)',
+  'toe-board-clip': 'Toe-board clips',
 };
 const EQUIPMENT: Record<string, { category: GearLine['category']; item: string }> = {
   'base-plate': { category: 'Base plates & sole boards', item: 'Base plates' },
@@ -19,11 +20,12 @@ const EQUIPMENT: Record<string, { category: GearLine['category']; item: string }
   ladder: { category: 'Access', item: 'Ladder' },
   'ladder-gate': { category: 'Access', item: 'Ladder gates' },
   'ladder-hatch': { category: 'Access', item: 'Ladder hatch openings' },
-  tie: { category: 'Additional equipment', item: 'Tie positions (estimate or as entered)' },
+  tie: { category: 'Additional equipment', item: 'Anchor ties (anchor + rawl plug)' },
 };
 const CATEGORY_ORDER: GearLine['category'][] = ['Tubes', 'Boards', 'Fittings', 'Base plates & sole boards', 'Access', 'Additional equipment'];
 
 export function lineFor(c: Component): { key: string; category: GearLine['category']; item: string; sizeFt?: number; sizeM?: number } {
+  if (c.kind === 'tube' && c.buttIn) return { key: `butt-${c.buttIn}`, category: 'Tubes', item: c.buttIn % 12 === 0 ? `${c.buttIn / 12}ft butt` : `${c.buttIn}in butt`, sizeFt: c.buttIn / 12 };
   if (c.kind === 'tube') return { key: `tube-${c.stockFt}`, category: 'Tubes', item: `${c.stockFt}ft tube`, sizeFt: c.stockFt };
   if (c.kind === 'board') return { key: `board-${c.stockFt}`, category: 'Boards', item: `${c.stockFt}ft board`, sizeFt: c.stockFt };
   if (c.kind === 'fitting') return { key: `fitting-${c.role}`, category: 'Fittings', item: FITTING_NAMES[c.role] ?? c.role };

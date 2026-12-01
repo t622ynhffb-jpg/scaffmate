@@ -3,6 +3,7 @@
  * Each assertion quotes the spec section it comes from. Quantities are the owner's,
  * the engine must reach them from the rules; nothing here is fed back into the engine.
  */
+import { RULE_BY_ID } from '../src/engine';
 import { describe, expect, it } from 'vitest';
 import { ft, ofRole, run, runFt, runs, sizes, standardColumns } from './helpers';
 
@@ -128,24 +129,36 @@ describe('13ft independent, three boarded lifts (§20)', () => {
   });
 });
 
-describe('8ft independent, one bay, three boarded lifts (§19)', () => {
-  // One bay over 8ft needs a 2.4m maximum bay, so this example is run at light duty (see QUESTIONS.md Q2).
+describe('8ft independent, three boarded lifts (§19) — bays changed by owner rule (1 Dec 2026)', () => {
+  /*
+   * OWNER RULE CHANGE, not a loosened test. The spec's §19 example has one 2.4m bay and four
+   * standards at light duty with TWO inside boards. The owner has since confirmed (Q3) that 2.4m
+   * bays drop to 2.0m when the TG20 conditions fail (more than one inside board), so this job now
+   * has two equal bays and six standards. Boards, toe boards and hatches are unchanged.
+   */
   const r = run({ lengthMm: ft(8), duty: 'light', lifts: 3, boardedLifts: [1, 2, 3], ladder: 'front-left' });
   const starters = ofRole(r, 'standard').filter((c) => c.position.zMm === 0);
 
-  it('has one bay and four standards (two inside, two outside)', () => {
-    expect(r.geometry!.bays).toHaveLength(1);
-    expect(starters).toHaveLength(4);
-    expect(starters.filter((c) => c.position.row === 'inside')).toHaveLength(2);
+  it('two equal 2.0m-max bays and six standards (three inside, three outside)', () => {
+    expect(r.geometry!.maxBayMm).toBe(2000);
+    expect(r.geometry!.bays).toHaveLength(2);
+    expect(r.geometry!.bays[0]).toBeCloseTo(r.geometry!.bays[1], 6);
+    expect(starters).toHaveLength(6);
+    expect(starters.filter((c) => c.position.row === 'inside')).toHaveLength(3);
   });
-  it('starts with two 10ft and two 16ft starters', () => {
-    expect(sizes(starters)).toEqual({ 10: 2, 16: 2 });
+  it('starters follow the 16/10 checkerboard: three 16ft and three 10ft', () => {
+    expect(sizes(starters)).toEqual({ 10: 3, 16: 3 });
   });
-  it('kicker: four base plates, four sole boards, two 8ft kicker ledgers, two 5ft transoms', () => {
-    expect(ofRole(r, 'base-plate')).toHaveLength(4);
-    expect(ofRole(r, 'sole-board')).toHaveLength(4);
+  it('kicker: six base plates, six sole boards, two 8ft kicker ledgers, three 5ft transoms', () => {
+    expect(ofRole(r, 'base-plate')).toHaveLength(6);
+    expect(ofRole(r, 'sole-board')).toHaveLength(6);
     expect(sizes(ofRole(r, 'ledger', 0))).toEqual({ 8: 2 });
-    expect(sizes(ofRole(r, 'structural-transom', 0))).toEqual({ 5: 2 });
+    expect(sizes(ofRole(r, 'structural-transom', 0))).toEqual({ 5: 3 });
+  });
+  it('with one inside board the 2.4m bay still applies: one bay, four standards (spec layout)', () => {
+    const one = run({ lengthMm: ft(8), duty: 'light', lifts: 3, boardedLifts: [1, 2, 3], ladder: 'front-left', insideBoards: 1 });
+    expect(one.geometry!.bays).toHaveLength(1);
+    expect(ofRole(one, 'standard').filter((c) => c.position.zMm === 0)).toHaveLength(4);
   });
   it('first boarded lift: six 8ft boards, one 5ft outside toe board leaving the entrance, two 5ft stop-end toe boards', () => {
     expect(sizes(ofRole(r, 'platform-board', 1))).toEqual({ 8: 6 });
@@ -222,12 +235,22 @@ describe('3-lift standards: owner rule 16/10 with the opposite on top (confirmed
     expect(r.geometry!.fullHeightRequiredMm).toBe(9300);
     expect(r.flags.some((f) => f.ruleId === 'S5-three-lift-pattern' && f.level === 'warning')).toBe(true);
   });
-  it('4 lifts at 2m (9.3m): general rule gives 16+16 / 10+21 (the spec\'s old pattern), flagged for confirmation', () => {
+  it('4 lifts at 2m (9.3m): general rule gives 16+16 / 10+21 in the checkerboard (owner-confirmed 1 Dec 2026)', () => {
+    // 8ft light duty with 2 inside boards now has 2 bays (owner Q3 answer), so 6 columns.
     const r = run({ lengthMm: ft(8), duty: 'light', lifts: 4, boardedLifts: [1, 2, 3, 4] });
     expect(r.geometry!.fullHeightRequiredMm).toBe(9300);
-    const cols = [...standardColumns(r).values()].map((c) => c.map((p) => p.stockFt));
-    expect(cols.sort()).toEqual([[10, 21], [10, 21], [16, 16], [16, 16]].sort());
-    expect(r.flags.some((f) => f.ruleId === 'S5b-stagger-general' && f.questionId === 'Q1')).toBe(true);
+    for (const [key, col] of standardColumns(r)) {
+      const [row, pairS] = key.split('|');
+      const a = (Number(pairS) - 1 + (row === 'inside' ? 1 : 0)) % 2 === 0;
+      if (key === 'inside|2') {
+        // intermediate inside standard stops 0.5m above the top boarded lift (owner Q2): 8.7m → 16 + 13
+        expect(col.map((p) => p.stockFt)).toEqual([16, 13]);
+        continue;
+      }
+      expect(col.map((p) => p.stockFt)).toEqual(a ? [16, 16] : [10, 21]);
+      expect(col[0].ruleId).toBe('S5b-stagger-general');
+    }
+    expect(RULE_BY_ID['S5b-stagger-general'].status).toBe('confirmed');
   });
 });
 
@@ -244,7 +267,8 @@ describe('Ladder to an upper lift past an unboarded first lift (§15)', () => {
     const lift1 = r.components.filter((c) => c.position.lift === 1 && c.kind !== 'fitting');
     // Since the guidance update, unboarded lifts carry a single guardrail (rule H1b, TG20 compliance sheet:
     // "Single guard rails at unboarded lifts"). The spec only forbids an unnecessary GATE here.
-    expect(new Set(lift1.map((c) => c.role))).toEqual(new Set(['ledger', 'structural-transom', 'ledger-brace', 'sway-brace', 'handrail', 'stop-end-handrail']));
+    // Anchor ties (T1/T2, owner Q7 answer) also land at lift 1 on this job.
+    expect(new Set(lift1.map((c) => c.role))).toEqual(new Set(['ledger', 'structural-transom', 'ledger-brace', 'sway-brace', 'handrail', 'stop-end-handrail', 'tie', 'tie-tube']));
     expect(lift1.filter((c) => c.role.includes('handrail')).every((c) => c.ruleId === 'H1b-single-guardrail')).toBe(true);
   });
 });
@@ -296,10 +320,13 @@ describe('Researched guidance rules', () => {
     const g = run({ lengthMm: ft(26), duty: 'general', lifts: 1, boardedLifts: [1] });
     expect(ofRole(r, 'board-transom', 1).length).toBeGreaterThan(ofRole(g, 'board-transom', 1).length);
   });
-  it('light duty 8ft with 2 inside boards: keeps the owner\'s 2.4m bay but flags the TG20 conflict', () => {
-    const r = run({ lengthMm: ft(8), duty: 'light', lifts: 3, boardedLifts: [1, 2, 3], insideBoards: 2 });
-    expect(r.geometry!.bays.length).toBe(1);
-    expect(r.flags.some((f) => f.ruleId === 'G2b-light-bay-conditions' && f.level === 'warning')).toBe(true);
+  it('light duty: 2.4m bays drop to 2.0m with 2 inside boards, over 10m, or sheeted (owner-confirmed Q3)', () => {
+    const base = { lengthMm: ft(16), duty: 'light' as const, lifts: 3, boardedLifts: [1, 2, 3] };
+    expect(run({ ...base, insideBoards: 1 }).geometry!.maxBayMm).toBe(2400);
+    expect(run({ ...base, insideBoards: 2 }).geometry!.maxBayMm).toBe(2000);
+    expect(run({ ...base, insideBoards: 1, sheeted: true }).geometry!.maxBayMm).toBe(2000);
+    expect(run({ ...base, insideBoards: 1, lifts: 5, boardedLifts: [1, 2, 3, 4, 5] }).geometry!.maxBayMm).toBe(2000);
+    expect(run({ ...base, insideBoards: 2, maxBayMm: 2400 }).geometry!.maxBayMm).toBe(2400);
   });
   it('estimates tie positions at alternate lifts × ledger-braced pairs when no count is entered', () => {
     const r = run({ lengthMm: ft(26), lifts: 3, boardedLifts: [1, 2, 3] });
@@ -310,8 +337,71 @@ describe('Researched guidance rules', () => {
     const r = run({ lifts: 2, boardedLifts: [1, 2], liftHeightsMm: [2000, 2500] });
     expect(r.flags.some((f) => f.ruleId === 'G7-lift-height-limits')).toBe(true);
   });
-  it('flags an inside gap over 225mm (SG4:22 p15)', () => {
-    const r = run({ insideGapMm: 300 });
-    expect(r.flags.some((f) => f.ruleId === 'H5-access-handrails' && f.level === 'warning' && /225mm/.test(f.message))).toBe(true);
+  it('inside guardrails when the gap is over 225mm: off the stop ends by default (owner Q6/Q11)', () => {
+    const r = run({ lengthMm: ft(26), lifts: 1, boardedLifts: [1], insideGapMm: 300 });
+    expect(ofRole(r, 'inside-handrail', 1).length).toBeGreaterThan(0);
+    expect(ofRole(r, 'inside-intermediate-handrail', 1).length).toBeGreaterThan(0);
+    const fixes = r.components.filter((c) => c.kind === 'fitting' && c.ruleId === 'H5-inside-guardrail');
+    expect(fixes).toHaveLength(4); // 2 rails × 2 stop ends
+    expect(run({ lengthMm: ft(26), lifts: 1, boardedLifts: [1], insideGapMm: 200 }).components.some((c) => c.ruleId === 'H5-inside-guardrail')).toBe(false);
+  });
+  it('based-out inside guardrails fix to every inside standard, which then go full height', () => {
+    const r = run({ lengthMm: ft(26), lifts: 1, boardedLifts: [1], insideBoards: 0, insideGapMm: 300 });
+    const fixes = r.components.filter((c) => c.kind === 'fitting' && c.ruleId === 'H5-inside-guardrail');
+    expect(fixes).toHaveLength(2 * r.geometry!.pairX.length);
+    for (const col of standardColumns(r).values()) expect(col.reduce((t, p) => t + p.lengthMm!, 0)).toBeGreaterThanOrEqual(r.geometry!.fullHeightRequiredMm);
+  });
+  it('unboarded lifts get a single inside guardrail on the inside standards when the gap is over 225mm', () => {
+    const r = run({ lengthMm: ft(13), lifts: 2, boardedLifts: [2], insideGapMm: 300 });
+    expect(ofRole(r, 'inside-handrail', 1).length).toBeGreaterThan(0);
+    expect(ofRole(r, 'inside-intermediate-handrail', 1)).toHaveLength(0);
+  });
+  it('ladder halo at the front landing: 6 tubes (2 front, 4 butt returns) and 8 doubles; none at hatches', () => {
+    const r = run({ lengthMm: ft(13), lifts: 3, boardedLifts: [1, 2, 3], ladder: 'front-left' });
+    const halo = ofRole(r, 'halo-rail');
+    expect(halo).toHaveLength(6);
+    expect(halo.every((h) => h.position.lift === 1)).toBe(true);
+    expect(halo.filter((h) => h.buttIn).length).toBe(4);
+    expect(r.components.filter((c) => c.kind === 'fitting' && c.ruleId === 'A9-halo')).toHaveLength(8);
+    expect(r.components.filter((c) => c.ruleId === 'A10-ladder-inside-rail' && c.kind === 'tube')).toHaveLength(1);
+    expect(r.gearList.some((l) => l.key === 'butt-28' && l.item === '28in butt')).toBe(true);
+    const internal = run({ lengthMm: ft(13), lifts: 3, boardedLifts: [1, 2, 3], ladder: 'internal' });
+    expect(ofRole(internal, 'halo-rail')).toHaveLength(0);
+  });
+  it('stop-end access still gets the halo and the inside handrail behind the ladder', () => {
+    const r = run({ lengthMm: ft(13), lifts: 1, boardedLifts: [1], ladder: 'stop-end-left' });
+    expect(ofRole(r, 'halo-rail')).toHaveLength(6);
+    expect(r.components.filter((c) => c.ruleId === 'A10-ladder-inside-rail' && c.kind === 'tube')).toHaveLength(1);
+  });
+  it('only the ground ladder gets a ladder-support tube (owner Q8)', () => {
+    const r = run({ lengthMm: ft(13), lifts: 3, boardedLifts: [1, 2, 3], ladder: 'front-left' });
+    expect(ofRole(r, 'ladder')).toHaveLength(3);
+    expect(ofRole(r, 'ladder-support-tube')).toHaveLength(1);
+  });
+  it('toe boards: a dropper at every toe-board end not at a standard; a joint at a standard needs none (owner Q5)', () => {
+    // 26ft front-left: 23ft toe run laid 10 + 13 lands its joint on a standard, so droppers = opening edge + 2 stop ends.
+    const r = run({ lengthMm: ft(26), lifts: 1, boardedLifts: [1], ladder: 'front-left' });
+    expect(ofRole(r, 'dropper', 1)).toHaveLength(3);
+    // no inside boards: stop-end toe boards end at the inside standard, so only the opening edge
+    expect(ofRole(run({ lengthMm: ft(26), lifts: 1, boardedLifts: [1], ladder: 'front-left', insideBoards: 0 }), 'dropper', 1)).toHaveLength(1);
+    for (const d of ofRole(r, 'dropper')) expect(d.stockFt).toBe(5);
+  });
+  it('toe-board clips: 1 per 2 toe boards shorter than 13ft, per lift (owner Q13)', () => {
+    const r = run({ lengthMm: ft(26), lifts: 1, boardedLifts: [1], ladder: 'front-left' });
+    // 10ft outside toe board + two 5ft stop-end toe boards = 3 short → 2 clips
+    expect(r.components.filter((c) => c.role === 'toe-board-clip')).toHaveLength(2);
+  });
+  it('façade bracing zig-zags: consecutive lifts in the same bay run opposite ways and share a node (owner Q12)', () => {
+    const r = run({ lengthMm: ft(26), lifts: 3, boardedLifts: [1, 2, 3] });
+    const sway = ofRole(r, 'sway-brace');
+    expect(sway).toHaveLength(3);
+    const nodes = sway.map((b) => r.components.filter((c) => c.kind === 'fitting' && c.connects?.includes(b.id)).map((f) => f.position.pair).join('>'));
+    expect(nodes).toEqual(['1>2', '2>1', '1>2']);
+  });
+  it('anchor ties: 1 anchor, 1 tie tube and 2 doubles per tie (owner Q7)', () => {
+    const r = run({ lengthMm: ft(26), lifts: 3, boardedLifts: [1, 2, 3] });
+    const ties = r.gearList.find((l) => l.key === 'equip-tie')!.qty;
+    expect(ofRole(r, 'tie-tube')).toHaveLength(ties);
+    expect(r.components.filter((c) => c.kind === 'fitting' && c.ruleId === 'T2-anchor-tie')).toHaveLength(2 * ties);
   });
 });

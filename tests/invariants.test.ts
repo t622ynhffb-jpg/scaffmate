@@ -40,6 +40,8 @@ function generateJobs(n: number): JobInput[] {
       outsideBoards: pick(r, [3, 4, 5, 6]),
       insideBoards: pick(r, [0, 1, 2, 3]),
       ladder: pick(r, LADDERS),
+      insideGapMm: pick(r, [undefined, 150, 300, 450] as (number | undefined)[]),
+      insideRailMethod: pick(r, ['stop-ends', 'base-out'] as const),
     });
   }
   return jobs;
@@ -65,7 +67,12 @@ describe.each(JOBS.map((j, i) => [i, j] as const))('generated job %i', (_i, inpu
     }
     expect(g.bays.reduce((s, b) => s + b, 0)).toBeCloseTo(g.standardsSpanMm, 6);
     expect(nPairs()).toBe(g.bays.length + 1);
-    expect(g.bays.length).toBe(Math.ceil((g.standardsSpanMm - EPS) / DEFAULTS.maxBayMm[input.duty]));
+    // Owner rule change (1 Dec 2026): equal bays; light/very-light drop to 2.0m when the TG20 conditions fail.
+    const lightFails = (input.duty === 'light' || input.duty === 'very-light') && (input.insideBoards > 1 || g.levelsMm[input.lifts] > 10000);
+    const expectedMax = lightFails ? Math.min(DEFAULTS.maxBayMm[input.duty], 2000) : DEFAULTS.maxBayMm[input.duty];
+    expect(g.maxBayMm).toBe(expectedMax);
+    expect(g.bays.length).toBe(Math.ceil((g.standardsSpanMm - EPS) / expectedMax));
+    for (const b of g.bays) expect(b).toBeCloseTo(g.bays[0], 6);
   });
 
   it('3-lift jobs that 26ft reaches: owner checkerboard 16+10 / 10+16 on every column', () => {
@@ -74,6 +81,59 @@ describe.each(JOBS.map((j, i) => [i, j] as const))('generated job %i', (_i, inpu
       const [row, pairS] = key.split('|');
       const a = (Number(pairS) - 1 + (row === 'inside' ? 1 : 0)) % 2 === 0;
       expect(col.map((p) => p.stockFt)).toEqual(a ? [16, 10] : [10, 16]);
+    }
+  });
+
+  it('every outside toe-board end is at a standard or has a dropper; droppers are 5ft (owner Q5)', () => {
+    const tol = DEFAULTS.toeBoardEndAtStandardMm;
+    for (const lift of g.boardedLifts) {
+      const toes = ofRole(r, 'toe-board', lift).sort((a, b) => a.position.xMm! - b.position.xMm!);
+      const drops = ofRole(r, 'dropper', lift).filter((d) => d.position.row === 'outside').map((d) => d.position.xMm!);
+      const stdNear = (x: number) => g.pairX.some((p) => Math.abs(p - x) <= tol + EPS);
+      for (let k = 0; k < toes.length; k++) {
+        const s0 = toes[k].position.xMm!;
+        const e0 = s0 + toes[k].lengthMm!;
+        const ends = [k === 0 ? s0 : null, k === toes.length - 1 ? e0 : e0].filter((x): x is number => x !== null);
+        for (const x of ends) {
+          const outer = x <= tol || x >= input.lengthMm - tol;
+          if (!outer && !stdNear(x)) expect(drops.some((d) => Math.abs(d - x) < 1)).toBe(true);
+        }
+      }
+      for (const d of ofRole(r, 'dropper', lift)) {
+        expect(d.stockFt).toBe(5);
+        const f = fittingsOf(r, d.id);
+        expect(f.filter((x) => x.role === 'double')).toHaveLength(2);
+        expect(f.filter((x) => x.role === 'wrap')).toHaveLength(1);
+      }
+    }
+  });
+
+  it('toe-board clips = ceil(toe boards under 13ft / 2) on each boarded lift (owner Q13)', () => {
+    for (const lift of g.boardedLifts) {
+      const short = [...ofRole(r, 'toe-board', lift), ...ofRole(r, 'stop-end-toe-board', lift)].filter((t) => t.stockFt! < 13).length;
+      expect(ofRole(r, 'toe-board-clip', lift)).toHaveLength(Math.ceil(short / 2));
+    }
+  });
+
+  it('a halo (6 tubes, 8 doubles) only at a front or stop-end ladder landing; butts shorter than any stock tube', () => {
+    const halo = ofRole(r, 'halo-rail');
+    const outsideLadder = ['front-left', 'front-right', 'stop-end-left', 'stop-end-right'].includes(input.ladder);
+    expect(halo).toHaveLength(outsideLadder ? 6 : 0);
+    for (const t of r.components.filter((c) => c.buttIn)) {
+      expect(t.buttIn!).toBeLessThan(Math.min(...DEFAULTS.tubeStockFt) * 12);
+      expect(t.lengthMm!).toBeGreaterThanOrEqual(t.requiredMm! - EPS);
+    }
+  });
+
+  it('gap over 225mm: an inside guardrail run covering the whole length on every lift (owner Q6/Q11)', () => {
+    const over = (input.insideGapMm ?? 0) > DEFAULTS.insideGapLimitMm;
+    for (let lift = 1; lift <= input.lifts; lift++) {
+      const main = ofRole(r, 'inside-handrail', lift).filter((c) => c.ruleId === 'H5-inside-guardrail');
+      if (!over) { expect(main).toHaveLength(0); continue; }
+      expect(main.reduce((t, c) => t + c.lengthMm!, 0)).toBeGreaterThanOrEqual(input.lengthMm - EPS);
+      const inter = ofRole(r, 'inside-intermediate-handrail', lift);
+      if (g.boardedLifts.includes(lift)) expect(inter.length).toBeGreaterThan(0);
+      else expect(inter).toHaveLength(0);
     }
   });
 
@@ -351,14 +411,16 @@ describe('Unsupported or unverified configurations are flagged', () => {
     expect(r.flags.some((f) => f.ruleId === 'R1-rakers' && f.level === 'unsupported')).toBe(true);
     expect(calculate(job({ insideBoards: 3 })).flags.some((f) => f.ruleId === 'R1-rakers')).toBe(false);
   });
-  it('flags jointed standards on fewer than 3 lifts as needing owner confirmation', () => {
+  it('jointed standards on fewer than 3 lifts use the general rule (owner-confirmed 1 Dec 2026)', () => {
     const r = run({ lifts: 2, boardedLifts: [1, 2], liftHeightsMm: [2700, 2700] });
-    expect(r.flags.some((f) => f.ruleId === 'S5b-stagger-general' && f.questionId === 'Q1')).toBe(true);
+    expect(r.components.some((c) => c.ruleId === 'S5b-stagger-general')).toBe(true);
+    expect(r.flags.some((f) => f.ruleId === 'S5b-stagger-general' && f.questionId)).toBe(false);
   });
-  it('lists user-entered ties (overriding the estimate) but adds no tie tubes or fittings', () => {
+  it('user-entered ties override the estimate; each tie gets 1 anchor, 1 tie tube, 2 doubles (owner Q7)', () => {
     const r = run({ ties: 6 });
     expect(r.gearList.find((l) => l.key === 'equip-tie')?.qty).toBe(6);
-    expect(r.components.some((c) => /tie/.test(c.ruleId) && c.kind !== 'equipment')).toBe(false);
+    expect(ofRole(r, 'tie-tube')).toHaveLength(6);
+    expect(r.components.filter((c) => c.kind === 'fitting' && c.ruleId === 'T2-anchor-tie')).toHaveLength(12);
   });
   it('rejects blank or impossible input instead of guessing', () => {
     const bad = calculate({ ...job({}), lengthMm: NaN });

@@ -15,7 +15,7 @@ export type LadderPosition =
   | 'none';
 
 /** How a rule is known, matching the labels used in the owner's handover spec. */
-export type RuleStatus = 'confirmed' | 'example' | 'sg4' | 'guidance' | 'assumption';
+export type RuleStatus = 'confirmed' | 'example' | 'photo' | 'sg4' | 'guidance' | 'assumption';
 
 export interface JobInput {
   /** Overall run length, end to end of the boards/ledgers (see Q1), mm. */
@@ -37,6 +37,10 @@ export interface JobInput {
   maxBayMm?: number;
   /** Gap between the inside edge of the platform and the building, mm (SG4:22 p15: over 225mm needs inside edge protection). */
   insideGapMm?: number;
+  /** Inside guardrail method when the gap is over 225mm: off each stop end (default) or based out on the inside standards. */
+  insideRailMethod?: 'stop-ends' | 'base-out';
+  /** Scaffold sheeted (2.4m light-duty bays need it unsheeted). */
+  sheeted?: boolean;
   /** Number of ties entered by the user (engine does not design ties). */
   ties?: number;
   /** User-selected additional equipment with user quantities. */
@@ -61,6 +65,10 @@ export type ComponentRole =
   | 'sway-brace'
   | 'dropper'
   | 'ladder-support-tube'
+  | 'halo-rail'
+  | 'inside-handrail'
+  | 'inside-intermediate-handrail'
+  | 'tie-tube'
   // boards
   | 'platform-board'
   | 'hatch-board'
@@ -73,6 +81,7 @@ export type ComponentRole =
   | 'sleeve'
   | 'spigot'
   | 'brc'
+  | 'toe-board-clip'
   // equipment
   | 'base-plate'
   | 'sole-board'
@@ -114,6 +123,8 @@ export interface Component {
   stockM?: number;
   /** For hatch boards: the stock length of the full board it replaces. */
   replacesFt?: number;
+  /** Butt (short tube cut to size): length in inches. stockFt/lengthMm hold the cut length. */
+  buttIn?: number;
   /** Equipment name for extras. */
   name?: string;
   qty?: number;

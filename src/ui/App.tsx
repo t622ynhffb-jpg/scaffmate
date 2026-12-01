@@ -7,6 +7,7 @@ import { loadJobs, saveJobs, type SavedJob } from './storage';
 const STATUS_LABEL: Record<RuleStatus, string> = {
   confirmed: 'Confirmed rule',
   example: 'Taught example',
+  photo: 'Owner photos (to confirm)',
   sg4: 'SG4:22 (owner-supplied)',
   guidance: 'TG20 / guidance (public source)',
   assumption: 'Assumption – check',
