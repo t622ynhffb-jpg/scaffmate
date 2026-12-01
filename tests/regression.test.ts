@@ -366,12 +366,24 @@ describe('Researched guidance rules', () => {
     expect(halo.every((h) => h.position.lift === 1)).toBe(true);
     expect(halo.filter((h) => h.buttIn).length).toBe(4);
     expect(r.components.filter((c) => c.kind === 'fitting' && c.ruleId === 'A9-halo')).toHaveLength(8);
-    // OWNER RULE CHANGE (1 Dec 2026): behind the ladder = 2 inside handrails + 1 dropper (tubes), 1 little sole board
+    // OWNER RULE CHANGE (t20, t21): front ladder in the END bay: no small handrails, no dropper, no little sole board
+    // behind it. The stop-end handrails close the gap; the toe board fixes to both stop-end uprights.
+    expect(r.components.filter((c) => c.ruleId === 'A10-ladder-inside-rail')).toHaveLength(0);
+    expect(ofRole(r, 'ladder-sole-board')).toHaveLength(0);
+    expect(r.flags.some((f) => f.ruleId === 'A10-ladder-inside-rail' && /end bay/.test(f.message))).toBe(true);
+    expect(r.gearList.some((l) => l.key === 'butt-28' && l.item === '28in butt')).toBe(true);
+    const internal = run({ lengthMm: ft(13), lifts: 3, boardedLifts: [1, 2, 3], ladder: 'internal' });
+    expect(ofRole(internal, 'halo-rail')).toHaveLength(0);
+  });
+  it('stop-end access gets the halo and, behind the ladder, 2 handrails to a dropper plus the little toe board', () => {
+    const r = run({ lengthMm: ft(13), lifts: 1, boardedLifts: [1], ladder: 'stop-end-left' });
+    expect(ofRole(r, 'halo-rail')).toHaveLength(6);
+    // OWNER RULE CHANGE: behind a stop-end ladder (gap open) = 2 inside handrails + 1 dropper (tubes), 1 little sole board
     expect(r.components.filter((c) => c.ruleId === 'A10-ladder-inside-rail' && c.kind === 'tube').map((c) => c.role).sort())
       .toEqual(['dropper', 'inside-handrail', 'inside-intermediate-handrail']);
     expect(r.components.filter((c) => c.role === 'ladder-sole-board')).toHaveLength(1);
     // OWNER RULE CHANGE (t18, side-ladder photo): each handrail runs corner upright → dropper, a double at each end
-    // (4 doubles); the dropper's wrap holds the little sole board. No extra upright, no other fixing.
+    // (4 doubles); the dropper's wrap holds the little sole board, which gets 2 toe-board clips. No extra upright.
     expect(r.components.filter((c) => c.ruleId === 'A10-ladder-inside-rail' && c.kind === 'fitting').map((c) => c.role).sort())
       .toEqual(['double', 'double', 'double', 'double', 'wrap']);
     const dropper = r.components.find((c) => c.ruleId === 'A10-ladder-inside-rail' && c.role === 'dropper')!;
@@ -380,15 +392,8 @@ describe('Researched guidance rules', () => {
       expect(ds).toHaveLength(2);
       expect(ds.some((d) => d.connects!.includes(dropper.id))).toBe(true);
     }
-    expect(r.gearList.some((l) => l.key === 'butt-28' && l.item === '28in butt')).toBe(true);
-    const internal = run({ lengthMm: ft(13), lifts: 3, boardedLifts: [1, 2, 3], ladder: 'internal' });
-    expect(ofRole(internal, 'halo-rail')).toHaveLength(0);
-  });
-  it('stop-end access still gets the halo and the inside handrail behind the ladder', () => {
-    const r = run({ lengthMm: ft(13), lifts: 1, boardedLifts: [1], ladder: 'stop-end-left' });
-    expect(ofRole(r, 'halo-rail')).toHaveLength(6);
-    // OWNER RULE CHANGE: 2 inside handrails + dropper behind the ladder
-    expect(r.components.filter((c) => c.ruleId === 'A10-ladder-inside-rail' && c.kind === 'tube')).toHaveLength(3);
+    const sole = ofRole(r, 'ladder-sole-board')[0];
+    expect(r.components.filter((c) => c.role === 'toe-board-clip' && c.connects?.includes(sole.id))).toHaveLength(2);
     // owner: halo position follows the ladder. At a stop end the front tube spans the stop end, both returns on the end standards.
     const fronts = ofRole(r, 'halo-rail').filter((h) => /front/.test(h.position.note ?? ''));
     for (const f of fronts) expect(f.requiredMm!).toBeGreaterThanOrEqual(r.geometry!.rowSpacingMm + 100 - 1);
@@ -414,9 +419,9 @@ describe('Researched guidance rules', () => {
   // OWNER RULE CHANGE (1 Dec 2026): 2 toe-board clips on every toe board, any size (was 1 per 2 under 13ft).
   it('toe-board clips: 2 per toe board, every toe board (owner)', () => {
     const r = run({ lengthMm: ft(26), lifts: 1, boardedLifts: [1], ladder: 'front-left' });
-    // 10ft + 13ft outside toe boards + two 5ft stop-end toe boards + the little sole board behind the ladder
-    // (OWNER RULE t16: it is a toe board) = 5 → 10 clips
-    expect(r.components.filter((c) => c.role === 'toe-board-clip')).toHaveLength(10);
+    // 10ft + 13ft outside toe boards + two 5ft stop-end toe boards = 4 → 8 clips.
+    // OWNER RULE CHANGE (t20, t21): an end-bay front ladder has no little sole board behind it, so no extra 2 clips.
+    expect(r.components.filter((c) => c.role === 'toe-board-clip')).toHaveLength(8);
   });
   // OWNER RULE (1 Dec 2026): 1 BRC per 2 boards shorter than 13ft; 13ft boards none.
   it('BRCs: 1 per 2 platform boards under 13ft, none for 13ft (owner)', () => {

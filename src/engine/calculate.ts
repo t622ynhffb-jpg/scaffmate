@@ -696,7 +696,12 @@ export function calculate(input: JobInput, overrides: Partial<Params> = {}): Cal
         for (const [x, y, what] of conns) fit('double', [x, y], 'A9-halo', `Lift ${lift} halo (${h}, ladder at the ${where}): ${what}.`, haloPos);
       }
       let behind = '';
-      if (input.insideBoards > 0) {
+      if (input.insideBoards > 0 && frontOpening) {
+        // Owner (t20, t21): a front ladder in the end bay needs no small handrails, dropper or little sole board behind
+        // it: the stop-end handrails close the gap, and the toe board there fixes to both stop-end uprights (pair 1 or the last pair).
+        flag({ level: 'info', ruleId: 'A10-ladder-inside-rail',
+          message: `Lift ${lift}: front ladder in the end bay: the ${end} stop-end handrails close the gap behind the ladder and the toe board fixes to both stop-end uprights, so no small handrails, dropper or little sole board there (owner).` });
+      } else if (input.insideBoards > 0) {
         if (insideRailsHere)
           flag({ level: 'info', ruleId: 'A10-ladder-inside-rail', message: `Lift ${lift}: the full inside guardrail (main + intermediate) already covers the gap behind the ladder, so no separate short inside handrails.` });
         else {

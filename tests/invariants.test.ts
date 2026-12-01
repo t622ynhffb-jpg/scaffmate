@@ -135,10 +135,12 @@ describe.each(JOBS.map((j, i) => [i, j] as const))('generated job %i', (_i, inpu
     }
   });
 
-  it('behind an outside ladder with inside boards: 2 inside handrails, 1 dropper, 1 little sole board (owner)', () => {
-    const outsideLadder = ['front-left', 'front-right', 'stop-end-left', 'stop-end-right'].includes(input.ladder);
+  // OWNER RULE CHANGE (t20, t21): only a stop-end ladder (gap behind it open) gets the behind-ladder handrails,
+  // dropper and little sole board; an end-bay front ladder gets none (stop-end handrails + toe board on pair-1 uprights).
+  it('behind a stop-end ladder with inside boards: 2 inside handrails, 1 dropper, 1 little sole board; none for front ladders (owner)', () => {
+    const stopEndLadder = ['stop-end-left', 'stop-end-right'].includes(input.ladder);
     const over = (input.insideGapMm ?? 0) > DEFAULTS.insideGapLimitMm;
-    const want = outsideLadder && input.insideBoards > 0 && !over;
+    const want = stopEndLadder && input.insideBoards > 0 && !over;
     const a10 = r.components.filter((c) => c.ruleId === 'A10-ladder-inside-rail');
     expect(a10.filter((c) => c.kind === 'tube')).toHaveLength(want ? 3 : 0);
     expect(a10.filter((c) => c.role === 'ladder-sole-board')).toHaveLength(want ? 1 : 0);
