@@ -1,0 +1,180 @@
+/**
+ * Core types for the Scaffmate calculation engine.
+ * All internal dimensions are millimetres (real physical sizes).
+ * Stock sizes (tubes and boards) are described in feet only for output.
+ */
+
+export type Duty = 'very-light' | 'light' | 'general' | 'heavy';
+
+export type LadderPosition =
+  | 'front-left'
+  | 'front-right'
+  | 'stop-end-left'
+  | 'stop-end-right'
+  | 'internal'
+  | 'none';
+
+/** How a rule is known, matching the labels used in the owner's handover spec. */
+export type RuleStatus = 'confirmed' | 'example' | 'assumption';
+
+export interface JobInput {
+  /** Overall run length, end to end of the boards/ledgers (see Q1), mm. */
+  lengthMm: number;
+  duty: Duty;
+  /** Number of lifts above the kicker. */
+  lifts: number;
+  /** Height of each lift in mm (lift 1 measured from the kicker). Missing entries use the default lift height. */
+  liftHeightsMm?: number[];
+  kickerHeightMm?: number;
+  /** 1-based lift numbers that are fully boarded working lifts. */
+  boardedLifts: number[];
+  outsideBoards: number;
+  insideBoards: number;
+  ladder: LadderPosition;
+  /** Optional override: centre-to-centre distance between inside and outside standard rows, mm. */
+  rowSpacingMm?: number;
+  /** Optional override of the maximum bay length, mm. */
+  maxBayMm?: number;
+  /** Number of ties entered by the user (engine does not design ties). */
+  ties?: number;
+  /** User-selected additional equipment with user quantities. */
+  extras?: { name: string; qty: number }[];
+}
+
+export type ComponentKind = 'tube' | 'board' | 'fitting' | 'equipment';
+
+export type ComponentRole =
+  // tubes
+  | 'standard'
+  | 'ledger'
+  | 'structural-transom'
+  | 'board-transom'
+  | 'boxed-handrail'
+  | 'stop-end-boxed-handrail'
+  | 'handrail'
+  | 'intermediate-handrail'
+  | 'stop-end-handrail'
+  | 'stop-end-intermediate-handrail'
+  | 'ledger-brace'
+  | 'sway-brace'
+  | 'dropper'
+  | 'ladder-support-tube'
+  // boards
+  | 'platform-board'
+  | 'hatch-board'
+  | 'toe-board'
+  | 'stop-end-toe-board'
+  // fittings
+  | 'double'
+  | 'swivel'
+  | 'wrap'
+  | 'sleeve'
+  | 'spigot'
+  | 'brc'
+  // equipment
+  | 'base-plate'
+  | 'sole-board'
+  | 'ladder'
+  | 'ladder-gate'
+  | 'ladder-hatch'
+  | 'tie'
+  | 'extra';
+
+export interface Position {
+  /** 0 = kicker, 1..n = lifts; undefined for whole-height items. */
+  lift?: number;
+  /** Distance along the run from the left end, mm. */
+  xMm?: number;
+  /** Row: inside (building side) or outside. */
+  row?: 'inside' | 'outside';
+  /** Standard pair index, 1-based from the left. */
+  pair?: number;
+  /** Height of the bottom of the piece (standards) or level of the item, mm above base. */
+  zMm?: number;
+  /** End of the run the item is at, where relevant. */
+  end?: 'left' | 'right';
+  /** Longitudinal board position, 1 = outermost. */
+  boardPos?: number;
+  note?: string;
+}
+
+export interface Component {
+  id: string;
+  kind: ComponentKind;
+  role: ComponentRole;
+  /** Stock length in feet for tubes and boards. */
+  stockFt?: number;
+  /** Physical stock length in mm. */
+  lengthMm?: number;
+  /** Physical length actually required for this piece (or this run, for run pieces), mm. */
+  requiredMm?: number;
+  /** For ladders: stock length in metres. */
+  stockM?: number;
+  /** Equipment name for extras. */
+  name?: string;
+  qty?: number;
+  position: Position;
+  ruleId: string;
+  reason: string;
+  /** For fittings: the ids of the components it connects. */
+  connects?: string[];
+}
+
+export interface Flag {
+  level: 'info' | 'warning' | 'unsupported';
+  ruleId?: string;
+  questionId?: string;
+  message: string;
+}
+
+export interface Geometry {
+  runLengthMm: number;
+  standardsSpanMm: number;
+  maxBayMm: number;
+  bays: number[];
+  /** x position of each standard pair, mm from the left end of the run. */
+  pairX: number[];
+  rowSpacingMm: number;
+  transomRequiredMm: number;
+  platformWidthMm: number;
+  kickerHeightMm: number;
+  liftHeightsMm: number[];
+  /** Level of each lift (index 0 = kicker), mm above base. */
+  levelsMm: number[];
+  boardedLifts: number[];
+  highestBoardedLift: number;
+  fullHeightRequiredMm: number;
+  intermediateInsideRequiredMm: number;
+}
+
+export interface GearContribution {
+  ruleId: string;
+  ruleTitle: string;
+  status: RuleStatus;
+  qty: number;
+  reasons: string[];
+}
+
+export interface GearLine {
+  key: string;
+  category: 'Tubes' | 'Boards' | 'Fittings' | 'Base plates & sole boards' | 'Access' | 'Additional equipment';
+  item: string;
+  sizeFt?: number;
+  sizeM?: number;
+  qty: number;
+  loadingQty: number;
+  contributions: GearContribution[];
+  /** True if any contributing rule is an unverified assumption. */
+  hasAssumption: boolean;
+}
+
+export interface CalcResult {
+  ok: boolean;
+  errors: string[];
+  geometry?: Geometry;
+  components: Component[];
+  gearList: GearLine[];
+  flags: Flag[];
+  /** Ids of rules used in this calculation. */
+  rulesUsed: string[];
+}
