@@ -22,6 +22,7 @@ const EQUIPMENT: Record<string, { category: GearLine['category']; item: string }
   'ladder-gate': { category: 'Access', item: 'Ladder gates' },
   'ladder-hatch': { category: 'Access', item: 'Ladder hatch openings' },
   tie: { category: 'Additional equipment', item: 'Anchor ties (anchor + rawl plug)' },
+  'scaff-steps': { category: 'Additional equipment', item: 'Scaff steps' },
 };
 const CATEGORY_ORDER: GearLine['category'][] = ['Tubes', 'Boards', 'Fittings', 'Base plates & sole boards', 'Access', 'Additional equipment'];
 
@@ -70,6 +71,7 @@ export function buildGearList(components: Component[], loadingMultiple = 5): Gea
       contributions,
       loadingQty: Math.ceil(line.qty / loadingMultiple) * loadingMultiple,
       hasAssumption: contributions.some((c) => c.status === 'assumption'),
+      ...(rest.key === 'equip-scaff-steps' ? { tick: true, qty: 1, loadingQty: 1 } : {}),
     });
   }
   out.sort((a, b) => {
@@ -92,7 +94,7 @@ export function gearListText(lines: GearLine[]): string {
       cat = l.category;
       out.push(`${cat}:`);
     }
-    out.push(`  ${l.qty} × ${l.item}${l.hasAssumption ? '  [includes assumption]' : ''}`);
+    out.push(`  ${l.tick ? "✓" : `${l.qty} ×`} ${l.item}${l.hasAssumption ? '  [includes assumption]' : ''}`);
   }
   return out.join('\n');
 }

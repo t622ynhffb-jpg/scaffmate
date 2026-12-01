@@ -355,9 +355,9 @@ export function calculate(input: JobInput, overrides: Partial<Params> = {}): Cal
       message: 'Kicker boxed handrail = the base-lift guardrail (SG4:22 p35), protecting people on the ground: 2 longitudinal + 2 stop-end tubes, a double at each standard.' });
   }
   flag({ level: 'info', ruleId: 'H6-kicker-intermediate', message: 'No intermediate handrail at the kicker: the boxed handrail blocks you, and lift 1\'s guardrails go in first as the advance guardrail, fitted from scaff steps (owner).' });
-  if (input.lifts >= 1 && P.scaffStepsPerJob > 0 && !(input.extras ?? []).some((x) => /scaff(old)? steps/i.test(x.name) && x.qty > 0))
-    add({ kind: 'equipment', role: 'extra', name: 'Scaffold steps', qty: P.scaffStepsPerJob, position: {}, ruleId: 'H6b-scaff-steps',
-      reason: `${P.scaffStepsPerJob} set of scaff steps to fit the advance guardrail from below after the kicker lift (owner). One set is an assumption.` });
+  if (input.lifts >= 1 && input.scaffSteps !== false)
+    add({ kind: 'equipment', role: 'scaff-steps', position: {}, ruleId: 'H6b-scaff-steps',
+      reason: 'Scaff steps ticked: for fitting the advance guardrail from below after the kicker lift (owner). Tick box, no quantity.' });
 
   // ---- 13 (planned first, used by 9–11). Access plan -------------------------
   const landing = boarded[0];
@@ -721,7 +721,9 @@ export function calculate(input: JobInput, overrides: Partial<Params> = {}): Cal
             reason: `Lift ${lift}: dropper behind the ladder holding the little sole board (owner: ${P.dropperTubeFt}ft tube, 2 doubles, 1 wrap).` });
           for (const r of railIds) fit('double', [did, r], 'A10-ladder-inside-rail', `Lift ${lift} dropper behind the ladder to an inside handrail.`, { lift, end, row: 'inside' });
           fit('wrap', [did, sole], 'A10-ladder-inside-rail', `Lift ${lift} dropper behind the ladder: wrap for the little sole board.`, { lift, end, row: 'inside' });
-          behind = `; behind the ladder: 2 × ${t.label} inside handrails with 4 doubles, 1 little sole board, 1 dropper (${P.dropperTubeFt}ft, 2 doubles, 1 wrap)`;
+          for (let k = 0; k < P.clipsPerToeBoard; k++)
+            fit('toe-board-clip', [sole], 'B9-toe-board-clips', `Lift ${lift}: ${P.clipsPerToeBoard} toe-board clips on the little sole board behind the ladder (owner: it is a toe board).`, { lift, end, row: 'inside' });
+          behind = `; behind the ladder: 2 × ${t.label} inside handrails with 4 doubles, 1 little sole board as a toe board (2 toe-board clips), 1 dropper (${P.dropperTubeFt}ft, 2 doubles, 1 wrap)`;
         }
       }
       flag({ level: 'warning', ruleId: 'A9-halo', questionId: 'Q1',
@@ -875,7 +877,6 @@ export function calculate(input: JobInput, overrides: Partial<Params> = {}): Cal
   const wallGap = input.insideGapMm ?? P.assumedWallGapMm;
   const tieReq = P.transomProjectionMm + rowSpacing + insideWidth + wallGap;
   const tieTube = shortestStock(tieReq, tubeStock);
-  const usedTieTransoms = new Set<string>();
   for (let k = 0; k < nTies; k++) {
     const slot = tieSlots[k % tieSlots.length];
     const pos: Position = { lift: slot.lift, pair: slot.i + 1, xMm: pairX[slot.i], zMm: levels[slot.lift] };
@@ -884,30 +885,20 @@ export function calculate(input: JobInput, overrides: Partial<Params> = {}): Cal
       reason: `Anchor tie (rawl plug/anchor into the wall): ${where}.` });
     if (tieTube === undefined) continue;
     const reach = `${P.transomProjectionMm}mm outside + ${rowSpacing}mm between rows + ${input.insideBoards} inside boards + ${wallGap}mm to the wall${input.insideGapMm === undefined ? ' (gap not entered: assumed)' : ''} = ${fmtM(tieReq)}`;
-    // The tie uses the structural transom already at this lift and pair (owner: "a structural transom on doubles").
-    const tr = components.find((c) => c.role === 'structural-transom' && c.position.lift === slot.lift && c.position.pair === slot.i + 1 && !usedTieTransoms.has(c.id));
-    if (tr) {
-      usedTieTransoms.add(tr.id);
-      if ((tr.stockFt ?? 0) < tieTube) {
-        const was = tr.stockFt!;
-        tr.stockFt = tieTube; tr.lengthMm = ftToMm(tieTube); tr.requiredMm = tieReq; tr.ruleId = 'T2-anchor-tie';
-        tr.reason = `Lift ${slot.lift} structural transom at pair ${slot.i + 1} also takes the anchor tie (${where}), so it reaches the wall: ${reach} → ${fmtFt(tieTube)} (instead of ${fmtFt(was)}). Same two doubles to the standards.`;
-      }
-    } else {
-      // more ties entered than transom positions: this tie needs its own structural transom on doubles
-      const id = add({ kind: 'tube', role: 'tie-tube', stockFt: tieTube, lengthMm: ftToMm(tieTube), requiredMm: tieReq, position: pos, ruleId: 'T2-anchor-tie',
-        reason: `Extra tie transom (structural, on doubles), ${where}: the structural transom here already takes a tie. ${reach} → ${fmtFt(tieTube)}.` });
-      for (const row of ['outside', 'inside'] as Row[])
-        fit('double', [id, standardAt(row, slot.i, levels[slot.lift] - 100)], 'T2-anchor-tie', `Extra tie transom to the ${row} standard under the ledger (${where}).`, { ...pos, row });
-    }
+    // Owner: the tie connects to its own structural transom on doubles (under the ledgers or off the uprights),
+    // never to a board-bearing transom on wraps, and the lift's transoms are not lengthened.
+    const id = add({ kind: 'tube', role: 'tie-tube', stockFt: tieTube, lengthMm: ftToMm(tieTube), requiredMm: tieReq, position: pos, ruleId: 'T2-anchor-tie',
+      reason: `Tie structural transom (its own tube, on doubles), ${where}: ${reach} → ${fmtFt(tieTube)}.` });
+    for (const row of ['outside', 'inside'] as Row[])
+      fit('double', [id, pieceAt(ledgers[slot.lift][row], pairX[slot.i])], 'T2-anchor-tie', `Tie structural transom to the ${row} ledger (under the ledger; off the upright is the same count) (${where}).`, { ...pos, row });
   }
   if (tieTube === undefined && nTies > 0)
     flag({ level: 'unsupported', ruleId: 'T2-anchor-tie', message: `Tie tube needs ${fmtM(tieReq)}: longer than any stock tube.` });
   flag({ level: 'warning', ruleId: 'T1-ties',
     message: `Ties: ${input.ties ? `${input.ties} as entered` : `${tieEstimate} anchor ties at lifts ${tieLifts.join(', ')} × pairs ${bracedPairs.map((i) => i + 1).join(', ')} (estimated from public minimums)`}. The tie pattern must come from the compliance sheet or a design (sheeting, netting, height and exposure change it).` });
   if (nTies > 0)
-    flag({ level: 'info', ruleId: 'T2-anchor-tie', questionId: 'Q3',
-      message: `Each anchor tie: 1 anchor on the structural transom at that lift and pair, made at least ${tieTube ?? '?'}ft so it reaches the wall, on its own doubles (under the ledgers or off the uprights). No separate tie tube.` });
+    flag({ level: 'info', ruleId: 'T2-anchor-tie',
+      message: `Each anchor tie: 1 anchor + its own ${tieTube ?? '?'}ft structural transom reaching the wall + 2 doubles (under the ledgers or off the uprights). Not a board transom on wraps (owner).` });
   if (input.insideGapMm === undefined) {
     flag({ level: 'info', ruleId: 'H5-inside-guardrail',
       message: `Gap to the building not entered: no inside guardrail added (needed over ${P.insideGapLimitMm}mm, SG4:22 p15). Tie transoms assume a ${P.assumedWallGapMm}mm gap.` });

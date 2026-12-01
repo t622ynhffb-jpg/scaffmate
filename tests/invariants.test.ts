@@ -111,7 +111,8 @@ describe.each(JOBS.map((j, i) => [i, j] as const))('generated job %i', (_i, inpu
   // OWNER RULE CHANGE (1 Dec 2026): toe-board clips are 2 on every toe board, any size (was 1 per 2 under 13ft).
   it('toe-board clips = 2 × every toe board on each boarded lift (owner)', () => {
     for (const lift of g.boardedLifts) {
-      const toes = [...ofRole(r, 'toe-board', lift), ...ofRole(r, 'stop-end-toe-board', lift)].length;
+      // OWNER RULE (t16): the little sole board behind the ladder is a toe board too
+      const toes = [...ofRole(r, 'toe-board', lift), ...ofRole(r, 'stop-end-toe-board', lift), ...ofRole(r, 'ladder-sole-board', lift)].length;
       expect(ofRole(r, 'toe-board-clip', lift)).toHaveLength(2 * toes);
     }
   });
@@ -323,9 +324,14 @@ describe.each(JOBS.map((j, i) => [i, j] as const))('generated job %i', (_i, inpu
     expect(total).toBe(r.components.reduce((s, c) => s + (c.qty ?? 1), 0));
     for (const l of r.gearList) {
       expect(l.contributions.reduce((s, c) => s + c.qty, 0)).toBe(l.qty);
-      expect(l.loadingQty % 5).toBe(0);
-      expect(l.loadingQty).toBeGreaterThanOrEqual(l.qty);
-      expect(l.loadingQty - l.qty).toBeLessThan(5);
+      if (l.tick) {
+        // tick-box item (scaff steps, owner): one component, shown without a quantity
+        expect(l.qty).toBe(1);
+      } else {
+        expect(l.loadingQty % 5).toBe(0);
+        expect(l.loadingQty).toBeGreaterThanOrEqual(l.qty);
+        expect(l.loadingQty - l.qty).toBeLessThan(5);
+      }
       expect(l.hasAssumption).toBe(l.contributions.some((c) => c.status === 'assumption'));
       for (const c of l.contributions) expect(c.reasons.length).toBeGreaterThan(0);
     }
@@ -438,15 +444,13 @@ describe('Unsupported or unverified configurations are flagged', () => {
     expect(r.components.some((c) => c.ruleId === 'S5b-stagger-general')).toBe(true);
     expect(r.flags.some((f) => f.ruleId === 'S5b-stagger-general' && f.questionId)).toBe(false);
   });
-  // OWNER RULE CHANGE (1 Dec 2026): a tie uses the structural transom at its position (lengthened); only ties beyond
-  // the available positions need their own tie transom on 2 doubles.
-  it('user-entered ties override the estimate; each tie = 1 anchor on a structural transom (owner)', () => {
+  // OWNER RULE CHANGE (t14, firm): every tie has its OWN structural transom on 2 doubles; lift transoms are never reused.
+  it('user-entered ties override the estimate; each tie = 1 anchor + own structural transom + 2 doubles (owner)', () => {
     const r = run({ ties: 6 });
-    const est = run({}).gearList.find((l) => l.key === 'equip-tie')!.qty;
     expect(r.gearList.find((l) => l.key === 'equip-tie')?.qty).toBe(6);
-    const extra = Math.max(0, 6 - est);
-    expect(ofRole(r, 'tie-tube')).toHaveLength(extra);
-    expect(r.components.filter((c) => c.kind === 'fitting' && c.ruleId === 'T2-anchor-tie')).toHaveLength(2 * extra);
+    expect(ofRole(r, 'tie-tube')).toHaveLength(6);
+    expect(r.components.filter((c) => c.kind === 'fitting' && c.ruleId === 'T2-anchor-tie')).toHaveLength(12);
+    expect(ofRole(r, 'structural-transom').some((c) => c.ruleId === 'T2-anchor-tie')).toBe(false);
   });
   it('rejects blank or impossible input instead of guessing', () => {
     const bad = calculate({ ...job({}), lengthMm: NaN });

@@ -6,7 +6,9 @@ Updated 1 December 2026. Built in as confirmed rules since the last list:
 - Gate at the ground ladder.
 - Hatch: 2 cut boards and 1 BRC, no extra handrail.
 - No intermediate handrail at the kicker lift; the advance guardrail goes in from scaff steps.
-- Ties go on a structural transom on doubles.
+- Each tie gets its own structural transom on doubles (off the uprights or under the ledgers), never a board transom on wraps.
+- Scaff steps are a tick box (yes/no), no number.
+- The little gap behind the ladder gets a toe board (the little sole board) with 2 toe-board clips.
 - 2 toe-board clips on every toe board.
 - 1 BRC per 2 boards shorter than 13ft.
 
@@ -23,16 +25,11 @@ Until each item below is answered, the app uses the default shown and marks thos
 - **Ladder through the lift (hatch):** no halo.
 - **Behind the ladder** (when there are inside boards):
   - A main and a middle inside handrail, 4ft each, with 2 doubles each.
-  - 1 little sole board as the toe board.
+  - 1 little sole board as the toe board, with 2 toe-board clips (confirmed).
   - 1 dropper: a 5ft tube with 2 doubles and 1 wrap.
-  - Where does the far end of those two short handrails fix?
-
-**Q2. Scaff steps.** The app adds 1 set per job for putting the advance handrail in. Is 1 set right?
-If you type your own number under Additional equipment, yours is used.
-
-**Q3. Ties.** The app treats each tie as an anchor on the structural transom that's already at that
-lift and upright, made long enough to reach the wall (6ft on a 4+2 job), on its own doubles. So there's
-no extra tube. Is that right, or do you put in an extra transom just for the tie?
+  - Where does the far end of those two short handrails fix? From your side photo it looks like a short
+    upright standing on the lift below. Is that the dropper, with both handrails fixed to it on doubles?
+    (The app doesn't change this until you say.)
 
 ## Lower priority
 - **Ladder sizes:** 3, 4, 5, 6, 7 and 8m. Anything else?

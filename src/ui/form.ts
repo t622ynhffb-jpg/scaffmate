@@ -25,19 +25,20 @@ export interface FormState {
   insideGapMm: string;
   insideRailMethod: 'stop-ends' | 'base-out';
   sheeted: boolean;
+  scaffSteps: boolean;
   extras: Record<string, string>;
   notes: string;
 }
 
 export const EXTRA_ITEMS = [
   'Brick guards', 'Debris netting', 'Monoflex', 'Sign boards', 'Protective foam', 'Cable ties', 'Toggles',
-  'Rope and wheel', 'Scaffold steps', 'Crates', 'Sacks', 'Buckets', 'SDS drills', 'Reciprocating saws',
+  'Rope and wheel', 'Crates', 'Sacks', 'Buckets', 'SDS drills', 'Reciprocating saws',
 ];
 
 export const blankForm = (): FormState => ({
   jobName: '', customer: '', reference: '', address: '', scaffoldType: 'independent', duty: '', length: '', lengthUnit: 'ft',
   outsideBoards: '', insideBoards: '', rowSpacingMm: '', maxBayM: '', lifts: '', kickerMm: '', liftHeightM: '', liftHeightsM: '',
-  boardedLifts: [], ladder: '', ties: '', insideGapMm: '', insideRailMethod: 'stop-ends', sheeted: false, extras: {}, notes: '',
+  boardedLifts: [], ladder: '', ties: '', insideGapMm: '', insideRailMethod: 'stop-ends', sheeted: false, scaffSteps: true, extras: {}, notes: '',
 });
 
 /** The taught everyday set-up, filled only when the user presses the button. */
@@ -82,6 +83,7 @@ export function toJobInput(f: FormState): { input?: JobInput; missing: string[] 
     insideGapMm: f.insideGapMm?.trim() ? num(f.insideGapMm) : undefined,
     insideRailMethod: f.insideRailMethod ?? 'stop-ends',
     sheeted: !!f.sheeted,
+    scaffSteps: f.scaffSteps !== false,
     extras: Object.entries(f.extras).map(([name, q]) => ({ name, qty: Number(q) || 0 })).filter((x) => x.qty > 0),
   };
   return { input, missing };

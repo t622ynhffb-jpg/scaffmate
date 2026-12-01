@@ -122,8 +122,8 @@ function GearRow({ line, loading }: { line: GearLine; loading: boolean }) {
         <span className="item">{line.item}</span>
         {statuses.includes('photo') && <span className="badge photo">photos</span>}
         {line.hasAssumption && <span className="badge assumption">assumption</span>}
-        {loading && <span className="calc">{line.qty}</span>}
-        <span className="qty">{loading ? line.loadingQty : line.qty}</span>
+        {loading && !line.tick && <span className="calc">{line.qty}</span>}
+        <span className="qty">{line.tick ? '✓' : loading ? line.loadingQty : line.qty}</span>
         <span className="chev">{open ? '▾' : '▸'}</span>
       </button>
       {open && (
@@ -131,7 +131,7 @@ function GearRow({ line, loading }: { line: GearLine; loading: boolean }) {
           {line.contributions.map((c) => (
             <li key={c.ruleId}>
               <div className="why-head">
-                <strong>{c.qty} ×</strong> {c.ruleTitle} <span className={`badge ${c.status}`}>{STATUS_LABEL[c.status]}</span>
+                <strong>{line.tick ? '✓' : `${c.qty} ×`}</strong> {c.ruleTitle} <span className={`badge ${c.status}`}>{STATUS_LABEL[c.status]}</span>
                 {RULE_BY_ID[c.ruleId]?.question && <span className="qref">{RULE_BY_ID[c.ruleId].question}</span>}
               </div>
               <div className="rule-text">{RULE_BY_ID[c.ruleId]?.text}</div>
@@ -172,7 +172,7 @@ function toCsv(form: FormState, result: CalcResult, loading: boolean) {
     ['Scaffmate gear list'], ['Job', form.jobName], ['Reference', form.reference ?? ''], ['Customer', form.customer], ['Address', form.address],
     [DISCLAIMER], [],
     ['Category', 'Item', 'Quantity', ...(loading ? ['Loading quantity'] : [])],
-    ...result.gearList.map((l) => [l.category, l.item, l.qty, ...(loading ? [l.loadingQty] : [])]),
+    ...result.gearList.map((l) => [l.category, l.item, l.tick ? 'Yes' : l.qty, ...(loading ? [l.tick ? 'Yes' : l.loadingQty] : [])]),
     [], ['Check before loading'],
     ...result.flags.filter((f) => f.level !== 'info').map((f) => [f.level, f.message]),
   ];
@@ -439,6 +439,10 @@ export function App() {
                   </select>
                 </Field>
                 <p className="help">One gate and a halo at the first ladder; hatches above, alternating ends.</p>
+                <div className="row-between">
+                  <span className="field-label">Scaff steps (advance guardrail)</span>
+                  <Switch label="Scaff steps" checked={form.scaffSteps !== false} onChange={(b) => set('scaffSteps', b)} />
+                </div>
                 <Field label="Ties" hint="blank = estimate"><NumField label="Ties" value={form.ties} onChange={(v) => set('ties', v)} min={0} /></Field>
               </div>
             </section>

@@ -147,7 +147,7 @@ export const RULES: Rule[] = [
   { id: 'B8-brc', title: 'BRCs (board retaining clips)', status: 'confirmed', spec: '§16; owner answer 1 Dec 2026 (t12)',
     text: 'Owner: "a BRC (board clip) needs 1 every 2 as long as the board is shorter than 13. 13 don\'t need BRC". On each boarded lift, count the platform boards (outside and inside, including the shortened hatch boards) shorter than 13ft: BRCs = that count ÷ 2, rounded up. 13ft boards get none. Toe boards are not counted here; they get toe-board clips (B9).' },
   { id: 'B9-toe-board-clips', title: 'Toe-board clips', status: 'confirmed', spec: '§14; owner answers 1 Dec 2026 (follow-up 7 and correction)',
-    text: 'Owner: "always toe board clips on all toe boards no matter what size" and "a toe board is 2 every 1 board". Every toe board on every boarded lift (outside and stop-end, any length) gets 2 toe-board clips. This replaces the earlier reading of 1 clip per 2 boards under 13ft. The spec has no clip rule.' },
+    text: 'Owner: "always toe board clips on all toe boards no matter what size" and "a toe board is 2 every 1 board". Every toe board on every boarded lift (outside, stop-end and the little sole board behind the ladder, any length) gets 2 toe-board clips. This replaces the earlier reading of 1 clip per 2 boards under 13ft. The spec has no clip rule.' },
 
   // ---- Handrails ------------------------------------------------------------
   { id: 'H1-outside-handrails', title: 'Outside double guardrails', status: 'confirmed', spec: '§12, §20',
@@ -169,8 +169,8 @@ export const RULES: Rule[] = [
   { id: 'H6-kicker-intermediate', title: 'Advance guardrail after the kicker lift', status: 'confirmed', spec: '§7, §12; owner answer 1 Dec 2026 (follow-up 5)',
     sources: ['sg4p35'],
     text: 'Owner: "after the kicker lift ... It needs to block you and use scaff steps to put the advance handrail in". No intermediate handrail is added at the kicker lift: the kicker boxed handrail blocks you, and the next lift\'s guardrails go in first as an advance guardrail, fitted from scaff steps. Those guardrails are already counted on lift 1 (H1/H3), so nothing extra in tube or fittings.' },
-  { id: 'H6b-scaff-steps', title: 'Scaff steps for the advance guardrail', status: 'assumption', spec: 'owner answer 1 Dec 2026 (follow-up 5)', question: 'Q2',
-    text: 'One set of scaff steps per job, taken for fitting the advance guardrail from below (owner: "use scaff steps to put the advance handrail in"). Equipment, not consumed stock. One set is an assumption. If you enter scaffold steps yourself under Additional equipment, your number is used instead.' },
+  { id: 'H6b-scaff-steps', title: 'Scaff steps for the advance guardrail', status: 'confirmed', spec: 'owner answers 1 Dec 2026 (follow-up 5, t15)',
+    text: 'Owner: "use scaff steps to put the advance handrail in" and "scaff steps doesn\'t need a number, just a tick box". A yes/no tick box (ticked by default). When ticked the gear list shows "Scaff steps" with a tick and no quantity.' },
 
   // ---- Bracing --------------------------------------------------------------
   { id: 'BR1-ledger-brace-positions', title: 'Ledger brace positions', status: 'confirmed', spec: '§11',
@@ -213,14 +213,14 @@ export const RULES: Rule[] = [
     sources: ['sg4p40'],
     text: 'Owner: "ladders need halos round them" and "halo position depends on where the ladder\'s going". The halo is set out from the ladder position. Make-up read from his photos: a three-sided box of guardrail tubes round the ladder top at main and intermediate guardrail height, open on the platform side where the gate is. Front ladder (left or right end): the front tube runs parallel to the face, across the ladder (opening + 150mm each side); the two returns come back to the outside guardrail line (600mm out + 50mm each end); doubles: return to the outside end standard, two corners, return to the outside guardrail at the opening edge. Stop-end ladder: the halo sits off the stop end; the front tube runs across the stop end and must reach both end standards (the larger of opening + 2 × 150mm and row spacing + 2 × 50mm); the returns fix to the outside and the inside end standard. 4 doubles per height, 8 per halo. Through-lift (internal) ladder: no halo; it goes through a hatch (A8). Returns shorter than any stock tube are butts.' },
   { id: 'A10-ladder-inside-rail', title: 'Inside handrails, sole board and dropper behind the ladder', status: 'confirmed', spec: '§12, §15; owner answers 1 Dec 2026 (follow-up 2)', question: 'Q1',
-    text: 'Owner: "a small inside handrail to cover the gap behind the ladder where the inside boards are", then "always 2 handrails, and a little sole board and dropper behind the ladder". With inside boards, at the ladder landing: a main and an intermediate inside handrail along the inside board edge at the ladder end, each the shortest stock covering the ladder opening + 300mm, with 2 doubles each (one to the stop-end guardrail at the same height, or the inside stop-end standard if that end is the access; one second fixing); a little sole board as the toe board behind the ladder; and one dropper (5ft tube, 2 doubles to the two handrails, 1 wrap for the sole board). Not added where a full inside guardrail already runs along that lift (it already gives 2 handrails). The rail length and where the far end fixes are my reading of the photos.' },
+    text: 'Owner: "a small inside handrail to cover the gap behind the ladder where the inside boards are", then "always 2 handrails, and a little sole board and dropper behind the ladder". With inside boards, at the ladder landing: a main and an intermediate inside handrail along the inside board edge at the ladder end, each the shortest stock covering the ladder opening + 300mm, with 2 doubles each (one to the stop-end guardrail at the same height, or the inside stop-end standard if that end is the access; one second fixing); a little sole board as the toe board behind the ladder; and one dropper (5ft tube, 2 doubles to the two handrails, 1 wrap for the sole board). Owner: "little gap gets toe board", so the little sole board is a toe board with 2 toe-board clips (B9). Not added where a full inside guardrail already runs along that lift (it already gives 2 handrails). The rail length and where the far end fixes are my reading of the photos.' },
 
   // ---- Other ----------------------------------------------------------------
   { id: 'T1-ties', title: 'Tie positions', status: 'guidance', spec: '§18',
     sources: ['hbf', 'complianceSheet'],
     text: 'Estimate of tie POSITIONS using public minimums: alternate lifts plus the top lift (no more than 4m apart vertically, first within 3m of the base), at the ledger-braced (alternate) pairs. The actual pattern comes from the compliance sheet or a design. A tie count you type replaces the estimate.' },
-  { id: 'T2-anchor-tie', title: 'Anchor tie make-up', status: 'confirmed', spec: '§18; owner answers 1 Dec 2026 (Q7, follow-up 6)', question: 'Q3',
-    text: 'Owner: "standard is anchor ties, the tie rawl plugs on a structural transom and doubles" and "it\'s not a transom (on wraps), it\'s a structural transom on doubles, can go under the ledgers or off the uprights". Per tie: one anchor (rawl plug/anchor). The tie uses the structural transom already at that lift and pair: it is made long enough to reach from 50mm outside the outside row to the wall (row spacing + inside boards + gap to building) and stays fixed with its two doubles, under the ledgers or off the uprights. So there is no separate tie tube and no extra doubles. Only the transom\'s stock length can go up. No wraps.' },
+  { id: 'T2-anchor-tie', title: 'Anchor tie make-up', status: 'confirmed', spec: '§18; owner answers 1 Dec 2026 (Q7, follow-up 6, correction t14)',
+    text: 'Owner: "it is a structural transom not a transom. A structural tranny can come off the upright or the ledger on doubles and that\'s what the tie connects to, not a tranny for boards on wraps". Per tie: one anchor (rawl plug/anchor), plus one separate structural transom tube, the shortest stock reaching from 50mm outside the outside row to the wall (row spacing + inside boards + gap to building, never undersized), plus two doubles fixing it under the inside and outside ledgers or off the uprights (same count). The lift\'s own transoms are not used or lengthened.' },
   { id: 'R1-rakers', title: 'Raker trigger', status: 'example', spec: '§17',
     sources: ['tg20OpSlides'],
     text: 'More than three inside boards: rakers and check fittings may be needed. Flagged for design, not calculated. TG20:21 compliance sheets cover up to 3 inside boards.' },
@@ -319,7 +319,6 @@ export const DEFAULTS = {
   haloDepthMm: 600, // halo returns: out from the guardrail line round the ladder
   haloSideClearanceMm: 150, // front tube: ladder opening + this each side
   ladderInsideRailClearanceMm: 300, // inside rails behind the ladder: ladder opening + this
-  scaffStepsPerJob: 1, // H6b: assumption
 
   // Rakers (R1)
   rakerInsideBoardTrigger: 3,

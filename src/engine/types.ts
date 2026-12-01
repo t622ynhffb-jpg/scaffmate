@@ -41,6 +41,8 @@ export interface JobInput {
   insideRailMethod?: 'stop-ends' | 'base-out';
   /** Scaffold sheeted (2.4m light-duty bays need it unsheeted). */
   sheeted?: boolean;
+  /** Take scaff steps for fitting the advance guardrail (owner: a tick box, no number). Default true. */
+  scaffSteps?: boolean;
   /** Number of ties entered by the user (engine does not design ties). */
   ties?: number;
   /** User-selected additional equipment with user quantities. */
@@ -89,7 +91,8 @@ export type ComponentRole =
   | 'ladder-gate'
   | 'ladder-hatch'
   | 'tie'
-  | 'extra';
+  | 'extra'
+  | 'scaff-steps';
 
 export interface Position {
   /** 0 = kicker, 1..n = lifts; undefined for whole-height items. */
@@ -181,6 +184,8 @@ export interface GearLine {
   contributions: GearContribution[];
   /** True if any contributing rule is an unverified assumption. */
   hasAssumption: boolean;
+  /** Tick-box item: show as taken (✓), no quantity. */
+  tick?: boolean;
 }
 
 export interface CalcResult {
