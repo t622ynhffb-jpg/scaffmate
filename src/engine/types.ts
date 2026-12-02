@@ -47,7 +47,22 @@ export interface JobInput {
   ties?: number;
   /** User-ticked additional equipment (qty is 1 when ticked; listed with a tick, no quantity). */
   extras?: { name: string; qty: number }[];
+  /** Manual number of equal bays (owner: bays auto from duty and length, but changeable). Overrides the max-bay count. */
+  bayCount?: number;
+  /**
+   * Per-lift ladder plan for the lifts above the ground ladder (owner t63: each lift has ladder yes/no and where it goes).
+   * When given, only these boarded lifts get a through-lift ladder and hatch, at the chosen end. When omitted, every
+   * boarded lift above the landing gets one, alternating ends (previous behaviour).
+   */
+  hatchPlan?: { lift: number; end: 'left' | 'right' }[];
+  /** Ledger-brace end fittings chosen by the user (owner t63). Boarded: double/swivel or swivel/swivel; unboarded adds double/double. */
+  braces?: { boarded?: BoardedBraceChoice; unboarded?: UnboardedBraceChoice };
+  /** Ties yes/no (owner t63). Default true. When false no ties are added. */
+  tiesWanted?: boolean;
 }
+
+export type BoardedBraceChoice = 'double-swivel' | 'swivel-swivel';
+export type UnboardedBraceChoice = 'double-double' | 'swivel-swivel' | 'double-swivel';
 
 export type ComponentKind = 'tube' | 'board' | 'fitting' | 'equipment';
 

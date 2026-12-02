@@ -3,10 +3,14 @@
  * stripe, 1 · Job Setup / 2 · Scaffold & Loadout workflow, numbered section heads, bordered
  * −/+ steppers, lift cards with a Boarded switch). All quantities come from src/engine.
  */
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { RULE_BY_ID, SOURCES, calculate } from '../engine';
 import type { CalcResult, GearLine, RuleStatus } from '../engine';
-import { EXTRA_ITEMS, blankForm, normalizeForm, taughtSetup, toJobInput, type FormState } from './form';
+import {
+  EXTRA_ITEMS, RECOMMENDED_LIFT_M, blankForm, fromMm, landingOf, liftLadderOf, mapLinks, mmString, normalizeForm, switchUnit, taughtSetup,
+  toJobInput, toMm, whatsappUrl, type Drawing, type FormState, type LengthUnit,
+} from './form';
+import { jobShareText } from './share';
 import { loadJobs, saveJobs, type SavedJob } from './storage';
 import { Sketches } from './Sketches';
 
@@ -34,6 +38,9 @@ const I = {
   shield: <Svg d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6l-8-3zM12 8v4m0 4h.01" />,
   save: <Svg d="M5 3h11l3 3v15H5zM8 3v6h8M8 21v-7h8v7" />,
   arrow: <Svg d="M5 12h14m-6-6 6 6-6 6" />,
+  pin: <Svg d="M12 21s-7-6.1-7-11a7 7 0 0 1 14 0c0 4.9-7 11-7 11zM12 12.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z" />,
+  share: <Svg d="M4 12v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7M16 6l-4-4-4 4M12 2v13" />,
+  upload: <Svg d="M12 15V3m0 0-4 4m4-4 4 4M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4" />,
 };
 
 /* ---- field primitives (patterns from the old app's fields.tsx) ---- */
@@ -49,11 +56,13 @@ function SectionHead({ index, title, right }: { index: string; title: string; ri
 
 function Field(props: { label: string; hint?: string; help?: ReactNode; children: ReactNode; wide?: boolean }) {
   return (
-    <label className={cx('field', props.wide && 'wide')}>
+    // A div, not a <label>: a label would pass taps on its text to the first button inside (the − of a stepper,
+    // or the first option of a toggle). Every control carries its own aria-label.
+    <div className={cx('field', props.wide && 'wide')}>
       <span className="field-label">{props.label}{props.hint && <span className="field-hint">{props.hint}</span>}</span>
       {props.children}
       {props.help && <span className="help">{props.help}</span>}
-    </label>
+    </div>
   );
 }
 
@@ -96,6 +105,59 @@ function Switch({ checked, onChange, label }: { checked: boolean; onChange: (b: 
       <span />
     </button>
   );
+}
+
+/**
+ * A length field that shows the job's unit (ft or m) but stores ONE internal unit (mm or m), so switching units back and
+ * forth never changes the stored value. scale = how many mm one stored unit is (1 for mm, 1000 for metres).
+ */
+function DimField(props: { label: string; value: string; scale: 1 | 1000; unit: LengthUnit; onChange: (stored: string) => void; placeholder?: string; min?: number; max?: number; stepFt?: number; stepM?: number }) {
+  const shown = (stored: string) => (stored.trim() === '' ? '' : fromMm(Number(stored) * props.scale, props.unit));
+  // The typed text is kept while typing (so "26." is not wiped). If the stored value or unit changes from outside
+  // (unit switch, job opened, a button), the box shows the stored value in the current unit straight away.
+  const [st, setSt] = useState(() => ({ text: shown(props.value), value: props.value, unit: props.unit }));
+  let text = st.text;
+  if (st.value !== props.value || st.unit !== props.unit) {
+    text = shown(props.value);
+    setSt({ text, value: props.value, unit: props.unit });
+  }
+  const change = (v: string) => {
+    const mm = toMm(v, props.unit);
+    const stored = v.trim() === '' ? '' : Number.isFinite(mm) ? (props.scale === 1 ? mmString(mm) : String(Math.round((mm / 1000) * 1e6) / 1e6)) : v;
+    setSt({ text: v, value: stored, unit: props.unit });
+    props.onChange(stored);
+  };
+  const toUnit = (stored?: string) => (stored && stored.trim() !== '' ? fromMm(Number(stored) * props.scale, props.unit) : undefined);
+  const mmHint = props.value.trim() !== '' && Number.isFinite(Number(props.value)) ? `= ${Math.round(Number(props.value) * props.scale)}mm` : '';
+  return (
+    <>
+      <NumField label={props.label} value={text} onChange={change} unit={props.unit} placeholder={toUnit(props.placeholder)}
+        step={props.unit === 'ft' ? props.stepFt ?? 0.5 : props.stepM ?? 0.1} min={props.min} max={props.max === undefined ? undefined : Number(toUnit(String(props.max)))} />
+      {mmHint && <span className="mono-note dim-mm">{mmHint}</span>}
+    </>
+  );
+}
+
+/** Shrink a photo of a drawing so it fits in browser storage (about 1600px, JPEG). */
+async function readDrawing(file: File): Promise<Drawing> {
+  const asDataUrl = () => new Promise<string>((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result)); r.onerror = () => rej(r.error); r.readAsDataURL(file); });
+  if (!file.type.startsWith('image/')) {
+    if (file.size > 1_500_000) throw new Error('That file is too big to keep in the browser (over 1.5MB). Take a photo or screenshot of the drawing and upload that instead.');
+    return { name: file.name, type: file.type || 'application/octet-stream', dataUrl: await asDataUrl() };
+  }
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise<HTMLImageElement>((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error('Could not read that image.')); i.src = url; });
+    const k = Math.min(1, 1600 / Math.max(img.naturalWidth, img.naturalHeight));
+    const c = document.createElement('canvas');
+    c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
+    const ctx = c.getContext('2d')!;
+    ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
+    ctx.drawImage(img, 0, 0, c.width, c.height);
+    return { name: file.name, type: 'image/jpeg', dataUrl: c.toDataURL('image/jpeg', 0.8) };
+  } finally {
+    URL.revokeObjectURL(url);
+  }
 }
 
 /* ---- output ---- */
@@ -213,7 +275,14 @@ export function App() {
   const [screen, setScreen] = useState<Screen>('setup');
   const [outTab, setOutTab] = useState<OutTab>('loadout');
 
-  useEffect(() => saveJobs(jobs), [jobs]);
+  const [storeMsg, setStoreMsg] = useState('');
+  const [drawingMsg, setDrawingMsg] = useState('');
+  const persist = (next: SavedJob[]) => {
+    setJobs(next);
+    if (saveJobs(next)) { setStoreMsg(''); return true; }
+    setStoreMsg('Could not save in this browser: storage is full. Remove the drawing from this job or delete old jobs, then save again.');
+    return false;
+  };
 
   const set = <K extends keyof FormState>(k: K, v: FormState[K]) => { setForm((f) => ({ ...f, [k]: v })); setSavedAt(''); };
   const lifts = Math.max(0, Math.min(20, Math.floor(Number(form.lifts) || 0)));
@@ -234,13 +303,32 @@ export function App() {
 
   const { input, missing } = useMemo(() => toJobInput(form), [form]);
   const result = useMemo(() => (input ? calculate(input) : undefined), [input]);
+  // What the automatic bay count would be, shown when the bays are set by hand.
+  const autoBays = useMemo(() => {
+    if (!input || input.bayCount === undefined) return undefined;
+    const r = calculate({ ...input, bayCount: undefined });
+    return r.ok ? r.geometry!.bays.length : undefined;
+  }, [input]);
+  const u = form.lengthUnit;
+  const gapMm = Number(form.insideGapMm);
+  const gapOver = form.insideGapMm.trim() !== '' && Number.isFinite(gapMm) && gapMm > 225;
+  const landing = landingOf(form);
+  const setLiftLadder = (lift: number, patch: Partial<{ on: boolean; end: 'left' | 'right' }>) =>
+    set('liftLadders', { ...form.liftLadders, [String(lift)]: { ...liftLadderOf(form, lift), ...patch } });
+  const links = mapLinks(form.address);
+  const hasAddress = form.address.trim() !== '';
+  const onDrawing = async (file: File | undefined) => {
+    if (!file) return;
+    setDrawingMsg('');
+    try { set('drawing', await readDrawing(file)); } catch (e) { setDrawingMsg((e as Error).message); }
+  };
 
   const show = (s: Screen) => { setScreen(s); window.scrollTo({ top: 0 }); };
   const newJob = () => { setForm(blankForm()); setCurrentId(null); setSavedAt(''); show('setup'); };
   const save = () => {
     const id = currentId ?? `job-${Date.now()}`;
     const now = new Date();
-    setJobs((js) => [{ id, savedAt: now.toISOString(), form }, ...js.filter((j) => j.id !== id)]);
+    if (!persist([{ id, savedAt: now.toISOString(), form }, ...jobs.filter((j) => j.id !== id)])) return;
     setCurrentId(id);
     setSavedAt(now.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }));
   };
@@ -250,7 +338,7 @@ export function App() {
   };
   const remove = () => {
     if (!currentId) return;
-    setJobs((js) => js.filter((j) => j.id !== currentId));
+    persist(jobs.filter((j) => j.id !== currentId));
     newJob();
   };
   const exportCsv = () => {
@@ -300,50 +388,65 @@ export function App() {
         </div>
       </nav>
 
-      {screen === 'setup' && (
-        <main className="setup">
-          <section className="setup-start" data-testid="setup-start">
-          <SectionHead index="00" title="Start" />
-          <div className="stack">
-            <Field label="Scaffold type" help="Independent tube & fitting, straight run. Towers, birdcages and loading bays come later.">
-              <select aria-label="Scaffold type" value={form.scaffoldType} onChange={() => set('scaffoldType', 'independent')}>
-                <option value="independent">Independent · tube &amp; fitting</option>
-              </select>
-            </Field>
-            <Field label="Requested loading duty"
-              help={form.duty === 'light' || form.duty === 'very-light' ? '2.4m bays only with no more than one inside board, up to 10m, not sheeted; otherwise 2.0m (your rule).' : form.duty === 'heavy' ? '1.8m bays, board transoms no more than 0.9m apart.' : form.duty === 'general' ? '2.0m bays.' : 'Choose the duty: it sets the maximum bay.'}>
-              <select aria-label="Duty" value={form.duty} onChange={(e) => set('duty', e.target.value as FormState['duty'])}>
-                <option value="">Choose…</option>
-                <option value="very-light">Very light duty</option>
-                <option value="light">Light duty</option>
-                <option value="general">General purpose</option>
-                <option value="heavy">Heavy duty</option>
-              </select>
-            </Field>
-          </div>
-          </section>
+      {storeMsg && <p className="store-error no-print" role="alert">{storeMsg}</p>}
 
-          <div className="spacer" />
-          <SectionHead index="01" title="Job details" />
+      {screen === 'setup' && (
+        <main className="setup" data-testid="page-1">
+          <SectionHead index="01" title="Job" />
           <div className="stack">
-            <Field label="Customer name"><input aria-label="Customer" placeholder="e.g. Acme Scaffolding" value={form.customer} onChange={(e) => set('customer', e.target.value)} /></Field>
-            <Field label="Full site address" help="Include street, town and postcode.">
+            <Field label="Job title"><input aria-label="Job name" placeholder="e.g. Mill Lane front elevation" value={form.jobName} onChange={(e) => set('jobName', e.target.value)} /></Field>
+            <Field label="Site address" help="Street, town and postcode.">
               <textarea aria-label="Address" rows={3} placeholder={'e.g. 10 Example Road\nTown\nPostcode'} value={form.address} onChange={(e) => set('address', e.target.value)} />
             </Field>
-            <div className="grid2">
-              <Field label="Job name"><input aria-label="Job name" placeholder="e.g. Mill Lane front elevation" value={form.jobName} onChange={(e) => set('jobName', e.target.value)} /></Field>
-              <Field label="Job reference"><input className="mono" aria-label="Job reference" placeholder="e.g. JOB-104" value={form.reference ?? ''} onChange={(e) => set('reference', e.target.value)} /></Field>
+            <div className="map-links" aria-label="Map links">
+              {([['Waze', links.waze], ['Google Maps', links.google], ['Apple Maps', links.apple]] as const).map(([name, href]) => (
+                <a key={name} className={cx('btn', !hasAddress && 'disabled')} href={hasAddress ? href : undefined} aria-disabled={!hasAddress} target="_blank" rel="noreferrer">{I.pin}{name}</a>
+              ))}
             </div>
-            <Field label="Notes"><textarea rows={3} value={form.notes} onChange={(e) => set('notes', e.target.value)} /></Field>
+            {!hasAddress && <p className="help">Type the address to open it in Waze, Google Maps or Apple Maps.</p>}
           </div>
 
           <div className="spacer" />
-          <SectionHead index="··" title="Drawings & photos" right={<span className="pill">coming later</span>} />
-          <div className="dropzone grid-paper" aria-disabled="true">
+          <SectionHead index="02" title="Drawing" />
+          <div className="dropzone grid-paper">
             <div className="hazard bar" />
-            <p className="dz-title">Drawings &amp; photos</p>
-            <p className="dz-body">Upload a drawing or site photos to fill the job in for you. Switched off for now: the calculations come first.</p>
+            {form.drawing ? (
+              <>
+                {form.drawing.type.startsWith('image/')
+                  ? <img className="drawing-preview" src={form.drawing.dataUrl} alt={`Drawing: ${form.drawing.name}`} />
+                  : <a className="dz-title" href={form.drawing.dataUrl} download={form.drawing.name}>{form.drawing.name}</a>}
+                <div className="row-between">
+                  <span className="mono-note">{form.drawing.name}</span>
+                  <button className="btn ghost" onClick={() => set('drawing', null)}>Remove</button>
+                </div>
+              </>
+            ) : (
+              <label className="upload">
+                <input type="file" accept="image/*,application/pdf" aria-label="Upload drawing" onChange={(e) => { void onDrawing(e.target.files?.[0]); e.target.value = ''; }} />
+                <span className="btn dark">{I.upload}Upload drawing</span>
+                <span className="dz-body">Photo, screenshot or PDF. Kept with the job when you save it.</span>
+              </label>
+            )}
+            {drawingMsg && <p className="errors-inline" role="alert">{drawingMsg}</p>}
+            <p className="pill-note"><span className="pill">coming later</span> Auto-fill from the drawing is coming later. For now, put the sizes in on page 2.</p>
           </div>
+
+          <div className="spacer" />
+          <SectionHead index="03" title="Save & share" />
+          <div className="share-row">
+            <button className="btn dark" onClick={save}>{I.save}Save job</button>
+            <a className="btn whatsapp" href={whatsappUrl(jobShareText(form, result, loading))} target="_blank" rel="noreferrer">{I.share}Share on WhatsApp</a>
+          </div>
+          <p className="help">{savedAt ? `Saved in this browser at ${savedAt}.` : 'Saves in this browser on this phone.'} WhatsApp sends the job, the address and the gear list as text{result?.ok ? '' : ' (the gear list appears once page 2 is filled in)'}.</p>
+
+          <details className="sub more-details">
+            <summary>More job details</summary>
+            <div className="stack">
+              <Field label="Customer name"><input aria-label="Customer" placeholder="e.g. Acme Scaffolding" value={form.customer} onChange={(e) => set('customer', e.target.value)} /></Field>
+              <Field label="Job reference"><input className="mono" aria-label="Job reference" placeholder="e.g. JOB-104" value={form.reference ?? ''} onChange={(e) => set('reference', e.target.value)} /></Field>
+              <Field label="Notes"><textarea aria-label="Notes" rows={3} value={form.notes} onChange={(e) => set('notes', e.target.value)} /></Field>
+            </div>
+          </details>
 
           <button className="btn primary big" onClick={() => show('estimate')}>Continue to scaffold &amp; loadout {I.arrow}</button>
         </main>
@@ -351,15 +454,36 @@ export function App() {
 
       {screen === 'estimate' && (
         <main className="estimate">
-          <aside className="editor no-print">
+          <aside className="editor no-print" data-testid="page-2">
             <section>
-              <SectionHead index="01" title="Job" />
+              <SectionHead index="01" title="Type & duty" />
               <div className="stack">
-                <Field label="Measurement units">
-                  <Segmented label="Length unit" value={form.lengthUnit} onChange={(u) => set('lengthUnit', u)} options={[{ value: 'ft', label: 'Feet (ft)' }, { value: 'm', label: 'Metres (m)' }]} />
+                <Field label="Scaffolding type" help="Independent tube & fitting, straight run. Towers, birdcages and loading bays come later.">
+                  <select aria-label="Scaffold type" value={form.scaffoldType} onChange={() => set('scaffoldType', 'independent')}>
+                    <option value="independent">Independent · tube &amp; fitting</option>
+                  </select>
                 </Field>
-                <Field label="Run length" hint={form.lengthUnit} help="Whole length, end to end of the boards.">
-                  <NumField label="Length" value={form.length} onChange={(v) => set('length', v)} min={0} unit={form.lengthUnit} />
+                <Field label="Load duty"
+                  help={form.duty === 'light' || form.duty === 'very-light' ? '2.4m bays only with no more than one inside board, up to 10m, not sheeted; otherwise 2.0m (your rule).' : form.duty === 'heavy' ? '1.8m bays, board transoms no more than 0.9m apart.' : form.duty === 'general' ? '2.0m bays.' : 'Choose the duty: it sets the longest bay.'}>
+                  <select aria-label="Duty" value={form.duty} onChange={(e) => set('duty', e.target.value as FormState['duty'])}>
+                    <option value="">Choose…</option>
+                    <option value="very-light">Very light duty</option>
+                    <option value="light">Light duty</option>
+                    <option value="general">General purpose</option>
+                    <option value="heavy">Heavy duty</option>
+                  </select>
+                </Field>
+              </div>
+            </section>
+
+            <section>
+              <SectionHead index="02" title="Length & boards" />
+              <div className="stack">
+                <Field label="Units" help="Changes every measurement on the job. Switch back and forth freely: nothing drifts.">
+                  <Segmented label="Length unit" value={u} onChange={(v) => setForm((f) => switchUnit(f, v))} options={[{ value: 'ft', label: 'Feet (ft)' }, { value: 'm', label: 'Metres (m)' }]} />
+                </Field>
+                <Field label="Length" hint={u} help="Whole length, end to end of the boards.">
+                  <DimField label="Length" value={form.lengthMm} scale={1} unit={u} onChange={(v) => set('lengthMm', v)} min={0} />
                 </Field>
                 <div className="grid2">
                   <div className="mini-card">
@@ -371,13 +495,15 @@ export function App() {
                     <p className="help">Towards the building, on the transom ends.</p>
                   </div>
                 </div>
-                <Field label="Gap to building" hint="mm" help="Over 225mm adds inside guardrails.">
-                  <NumField label="Gap to building (mm)" value={form.insideGapMm ?? ''} onChange={(v) => set('insideGapMm', v)} step={25} min={0} unit="mm" />
+                <Field label="Gap from structure" hint={u} help="Over 225mm brings up the inside handrail choice.">
+                  <DimField label="Gap from structure" value={form.insideGapMm ?? ''} scale={1} unit={u} onChange={(v) => set('insideGapMm', v)} min={0} stepFt={0.25} stepM={0.025} />
                 </Field>
-                <Field label="Inside guardrail (gap over 225mm)" help="Only used when the gap is over 225mm. None means no inside rail.">
-                  <Segmented label="Inside guardrail" value={form.insideRailMethod ?? 'stop-ends'} onChange={(v) => set('insideRailMethod', v)}
-                    options={[{ value: 'stop-ends', label: 'Off stop ends' }, { value: 'base-out', label: 'Based out' }, { value: 'none', label: 'None' }]} />
-                </Field>
+                {gapOver && (
+                  <Field label="Inside handrail (gap over 225mm)" help="None means no inside rail.">
+                    <Segmented label="Inside guardrail" value={form.insideRailMethod ?? 'stop-ends'} onChange={(v) => set('insideRailMethod', v)}
+                      options={[{ value: 'stop-ends', label: 'Off stop ends' }, { value: 'base-out', label: 'Based out' }, { value: 'none', label: 'None' }]} />
+                  </Field>
+                )}
                 <div className="row-between">
                   <span className="field-label">Sheeted</span>
                   <Switch label="Sheeted" checked={!!form.sheeted} onChange={(b) => set('sheeted', b)} />
@@ -386,31 +512,37 @@ export function App() {
             </section>
 
             <section>
-              <SectionHead index="02" title="Bays" right={g && <span className="mono-note">{g.bays.length} × {m(g.bays[0])}</span>} />
+              <SectionHead index="03" title="Bays" right={g && <span className="mono-note">{g.bays.length} × {m(g.bays[0])}</span>} />
               <div className="mini-card">
                 {g ? (
                   <>
                     <div className="baybar">{g.bays.map((b, i) => <div key={i} style={{ flexGrow: b }}>{m(b)}</div>)}</div>
-                    <p className="help strong">Automatic · max {m(g.maxBayMm)} · equal bays</p>
+                    <p className="help strong">{form.bayCount.trim() ? `Set by hand · automatic would be ${autoBays ?? '?'} bays` : `Automatic from duty and length · longest bay ${m(g.maxBayMm)} · equal bays`}</p>
                   </>
-                ) : <p className="help">Bays appear once the job is filled in.</p>}
+                ) : <p className="help">Bays work out once duty, length and the rest are filled in.</p>}
+                <Field label="Number of bays" hint="blank = automatic">
+                  <NumField label="Number of bays" value={form.bayCount} onChange={(v) => set('bayCount', v)} min={1} max={60} placeholder={g && !form.bayCount.trim() ? String(g.bays.length) : undefined} />
+                </Field>
+                {form.bayCount.trim() && <button className="btn ghost" onClick={() => set('bayCount', '')}>Back to automatic</button>}
                 <details className="sub">
                   <summary>Overrides</summary>
                   <div className="grid2">
-                    <Field label="Max bay" hint="m"><input inputMode="decimal" aria-label="Max bay (m)" value={form.maxBayM} onChange={(e) => set('maxBayM', e.target.value)} /></Field>
-                    <Field label="Width between rows" hint="mm"><input inputMode="numeric" aria-label="Width between rows (mm)" value={form.rowSpacingMm} onChange={(e) => set('rowSpacingMm', e.target.value)} /></Field>
+                    <Field label="Longest bay" hint={u}><DimField label="Max bay" value={form.maxBayM} scale={1000} unit={u} onChange={(v) => set('maxBayM', v)} /></Field>
+                    <Field label="Width between rows" hint={u}><DimField label="Width between rows" value={form.rowSpacingMm} scale={1} unit={u} onChange={(v) => set('rowSpacingMm', v)} stepFt={0.25} stepM={0.05} /></Field>
                   </div>
                 </details>
               </div>
             </section>
 
             <section>
-              <SectionHead index="03" title="Lifts" right={g && <span className="mono-note">top {m(g.levelsMm[g.levelsMm.length - 1])}</span>} />
+              <SectionHead index="04" title="Lifts" right={g && <span className="mono-note">top {m(g.levelsMm[g.levelsMm.length - 1])}</span>} />
               <div className="grid2">
                 <Field label="Number of lifts"><NumField label="Number of lifts" value={form.lifts} onChange={setLifts} min={0} max={20} /></Field>
-                <Field label="Kicker" hint="mm"><NumField label="Kicker height (mm)" value={form.kickerMm} onChange={(v) => set('kickerMm', v)} step={50} min={0} max={1000} unit="mm" /></Field>
+                <Field label="Kicker" hint={u}><DimField label="Kicker height" value={form.kickerMm} scale={1} unit={u} onChange={(v) => set('kickerMm', v)} min={0} stepFt={0.25} stepM={0.05} /></Field>
               </div>
-              <Field label="Default lift height" hint="m"><NumField label="Lift height (m)" value={form.liftHeightM} onChange={(v) => set('liftHeightM', v)} step={0.1} min={0.5} max={4} unit="m" /></Field>
+              <Field label="Lift height" hint={u} help={`Recommended 2m (${fromMm(2000, 'ft')}ft). Change any lift below.`}>
+                <DimField label="Lift height" value={form.liftHeightM} scale={1000} unit={u} onChange={(v) => set('liftHeightM', v)} placeholder={RECOMMENDED_LIFT_M} />
+              </Field>
               <ul className="lifts">
                 {Array.from({ length: lifts }, (_, i) => i + 1).map((l) => {
                   const on = form.boardedLifts.includes(l);
@@ -422,37 +554,97 @@ export function App() {
                         <Switch label={`Lift ${l} boarded`} checked={on}
                           onChange={(b) => set('boardedLifts', b ? [...form.boardedLifts, l].sort((a, c) => a - c) : form.boardedLifts.filter((x) => x !== l))} />
                       </div>
-                      <Field label={l === 1 ? 'Height from kicker' : `Height from lift ${l - 1}`} hint="m">
-                        <NumField label={`Lift ${l} height (m)`} value={perLift[l - 1] ?? ''} placeholder={form.liftHeightM || '2'} onChange={(v) => setLiftHeight(l - 1, v)} step={0.1} min={0.5} max={4} unit="m" />
+                      <Field label={l === 1 ? 'Height from kicker' : `Height from lift ${l - 1}`} hint={u}>
+                        <DimField label={`Lift ${l} height`} value={perLift[l - 1] ?? ''} scale={1000} unit={u} placeholder={form.liftHeightM || RECOMMENDED_LIFT_M} onChange={(v) => setLiftHeight(l - 1, v)} />
                       </Field>
-                      {g && <p className="mono-note">Elevation from ground: {m(g.levelsMm[l])}</p>}
+                      {g && <p className="mono-note">From ground: {m(g.levelsMm[l])}</p>}
                     </li>
                   );
                 })}
               </ul>
             </section>
 
-            <section>
-              <SectionHead index="04" title="Access & ties" />
+            <section id="ladders">
+              <SectionHead index="05" title="Ladders" />
+              {lifts === 0 || landing === undefined ? <p className="help">Add lifts and board at least one to plan the ladders.</p> : (
+                <ul className="ladder-list">
+                  {Array.from({ length: lifts }, (_, i) => i + 1).map((l) => {
+                    if (!form.boardedLifts.includes(l)) return <li key={l} className="ladder-row off"><span className="lift-name">Lift {l}</span><span className="help">Unboarded: no ladder</span></li>;
+                    if (l === landing) return (
+                      <li key={l} className="ladder-row">
+                        <span className="lift-name">Lift {l}</span>
+                        <Field label="Ladder from the ground comes in at">
+                          <select aria-label="Ladder position" value={form.ladder} onChange={(e) => set('ladder', e.target.value as FormState['ladder'])}>
+                            <option value="">Choose…</option>
+                            <option value="front-left">Front, left end</option>
+                            <option value="front-right">Front, right end</option>
+                            <option value="stop-end-left">Left stop end</option>
+                            <option value="stop-end-right">Right stop end</option>
+                            <option value="internal">Through the lift (hatch)</option>
+                            <option value="none">No ladder</option>
+                          </select>
+                        </Field>
+                        <span className="pill">{!form.ladder ? 'choose' : form.ladder === 'none' ? 'no ladder' : form.ladder === 'internal' ? 'hatch' : 'gate + halo'}</span>
+                      </li>
+                    );
+                    const ll = liftLadderOf(form, l);
+                    const off = form.ladder === 'none';
+                    return (
+                      <li key={l} className="ladder-row">
+                        <span className="lift-name">Lift {l}</span>
+                        <div className="row-between">
+                          <span className="field-label">Ladder up to lift {l}</span>
+                          <Switch label={`Ladder up to lift ${l}`} checked={!off && ll.on} onChange={(b) => setLiftLadder(l, { on: b })} />
+                        </div>
+                        {!off && ll.on && (
+                          <Field label="Comes up at">
+                            <Segmented label={`Lift ${l} ladder end`} value={ll.end} onChange={(v) => setLiftLadder(l, { end: v })} options={[{ value: 'left', label: 'Left end' }, { value: 'right', label: 'Right end' }]} />
+                          </Field>
+                        )}
+                        <span className="pill">{off || !ll.on ? 'no ladder' : 'hatch'}</span>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+              <p className="help">The ground ladder lands on the first boarded lift: a gate and halo from the front or a stop end, a hatch if it comes up through the lift. Ladders higher up go through a hatch. Gates and hatches are counted for you.</p>
+            </section>
+
+            <section id="braces">
+              <SectionHead index="06" title="Braces" />
               <div className="stack">
-                <Field label="First ladder enters from">
-                  <select aria-label="Ladder position" value={form.ladder} onChange={(e) => set('ladder', e.target.value as FormState['ladder'])}>
-                    <option value="">Choose…</option>
-                    <option value="front-left">Front, left end</option>
-                    <option value="front-right">Front, right end</option>
-                    <option value="stop-end-left">Left stop end</option>
-                    <option value="stop-end-right">Right stop end</option>
-                    <option value="internal">Through lift (hatch)</option>
-                    <option value="none">No ladder</option>
-                  </select>
+                <Field label="Unboarded lifts" help="Fittings at each end of a ledger brace.">
+                  <Segmented label="Unboarded lift braces" value={form.bracesUnboarded} onChange={(v) => set('bracesUnboarded', v)}
+                    options={[{ value: 'double-double', label: 'Double / double' }, { value: 'swivel-swivel', label: 'Swivel / swivel' }, { value: 'double-swivel', label: 'Double / swivel' }]} />
                 </Field>
-                <p className="help">One gate and a halo at the first ladder; hatches above, alternating ends.</p>
-                <Field label="Ties" hint="blank = estimate"><NumField label="Ties" value={form.ties} onChange={(v) => set('ties', v)} min={0} /></Field>
+                <Field label="Boarded lifts" help="Only double/swivel or swivel/swivel on a boarded lift.">
+                  <Segmented label="Boarded lift braces" value={form.bracesBoarded} onChange={(v) => set('bracesBoarded', v)}
+                    options={[{ value: 'double-swivel', label: 'Double / swivel' }, { value: 'swivel-swivel', label: 'Swivel / swivel' }]} />
+                </Field>
+                <p className="help">This changes the doubles and swivels on the gear list.</p>
+              </div>
+            </section>
+
+            <section id="ties">
+              <SectionHead index="07" title="Ties" />
+              <div className="stack">
+                <Field label="Ties">
+                  <Segmented label="Ties" value={form.tiesWanted ? 'yes' : 'no'} onChange={(v) => set('tiesWanted', v === 'yes')} options={[{ value: 'yes', label: 'Yes' }, { value: 'no', label: 'No' }]} />
+                </Field>
+                {form.tiesWanted ? (
+                  <>
+                    <p className="help">Added for you by the tie rule{g ? '' : ' once the job is filled in'}.</p>
+                    <details className="sub">
+                      <summary>Set the number by hand</summary>
+                      <Field label="Number of ties" hint="blank = by the rule"><NumField label="Number of ties" value={form.ties} onChange={(v) => set('ties', v)} min={0} /></Field>
+                    </details>
+                  </>
+                ) : <p className="help">No ties on the gear list.</p>}
               </div>
             </section>
 
             <section id="additional-equipment">
-              <SectionHead index="05" title="Additional equipment" />
+              <SectionHead index="08" title="Additional equipment" />
               <p className="help">Tick what you are taking. Ticked items show on the loadout with a tick, no number.</p>
               <ul className="tick-list">
                 <li>

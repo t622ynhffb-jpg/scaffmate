@@ -24,6 +24,7 @@ async function fillJob(page, j) {
   await page.getByRole('button', { name: 'New job' }).click();
   await page.getByRole('tab', { name: /Job setup/i }).click();
   await page.getByLabel('Job name').fill(j.name);
+  await page.locator('.more-details summary').click();
   await page.getByLabel('Customer').fill(j.customer);
   await page.getByLabel('Address').fill(j.address);
   await page.getByRole('button', { name: /Continue to scaffold/i }).click();
@@ -55,7 +56,7 @@ try {
           if (n) n.style.display = 'none';
         }
       });
-      await page.locator('.setup-start').screenshot({ path: `${OUT}/job-setup-start-mobile.png` });
+      await page.locator('[data-testid="page-1"]').screenshot({ path: `${OUT}/job-page-1-mobile.png` });
       await page.evaluate(() => {
         for (const sel of ['.masthead', '.workflow', '.disclaimer']) {
           const n = document.querySelector(sel);

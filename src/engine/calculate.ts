@@ -11,7 +11,7 @@
  * that produced it. Fittings are Components that record the ids they connect, so the
  * fitting count is a count of actual connections. The gear list is a pure count of components.
  */
-import { DEFAULTS, RULE_BY_ID, type Params } from './rulebook';
+import { type BraceFittings, DEFAULTS, RULE_BY_ID, type Params } from './rulebook';
 import { EPS_MM, ftToMm, selectRun, shortestStock, totalMm } from './stock';
 import type { CalcResult, Component, ComponentRole, Flag, Geometry, JobInput, Position } from './types';
 import { buildGearList } from './gearlist';
@@ -55,6 +55,14 @@ export function validate(input: JobInput): string[] {
     e.push('Width between standard rows must be between 0.5m and 2.5m.');
   if (input.maxBayMm !== undefined && (!num(input.maxBayMm) || input.maxBayMm < 600 || input.maxBayMm > 3000))
     e.push('Maximum bay length must be between 0.6m and 3m.');
+  if (input.bayCount !== undefined && (!Number.isInteger(input.bayCount) || input.bayCount < 1 || input.bayCount > 60))
+    e.push('Number of bays must be a whole number from 1 to 60.');
+  if (input.hatchPlan?.some((h) => !Number.isInteger(h.lift) || h.lift < 1 || h.lift > input.lifts || (h.end !== 'left' && h.end !== 'right')))
+    e.push('Each lift ladder must be on a lift that exists, at the left or right end.');
+  if (input.braces?.boarded && !['double-swivel', 'swivel-swivel'].includes(input.braces.boarded))
+    e.push('A brace on a boarded lift can only be double/swivel or swivel/swivel.');
+  if (input.braces?.unboarded && !['double-double', 'swivel-swivel', 'double-swivel'].includes(input.braces.unboarded))
+    e.push('An unboarded lift brace must be double/double, swivel/swivel or double/swivel.');
   return e;
 }
 
@@ -102,7 +110,7 @@ export function calculate(input: JobInput, overrides: Partial<Params> = {}): Cal
   const dutyBay = lightReasons.length ? Math.min(P.maxBayMm[input.duty], P.lightBayGuidance.fallbackMm) : P.maxBayMm[input.duty];
   const maxBay = input.maxBayMm ?? dutyBay;
   // Equal bays (owner: "just equal the bays out", G3).
-  const nBays = Math.max(1, Math.ceil((span - EPS_MM) / maxBay));
+  const nBays = input.bayCount ?? Math.max(1, Math.ceil((span - EPS_MM) / maxBay));
   const bays: number[] = Array.from({ length: nBays }, () => span / nBays);
   const pairX: number[] = [P.standardSetInMm];
   for (const b of bays) pairX.push(pairX[pairX.length - 1] + b);
@@ -145,6 +153,13 @@ export function calculate(input: JobInput, overrides: Partial<Params> = {}): Cal
     intermediateInsideRequiredMm: intReq,
   };
 
+  if (input.bayCount !== undefined) {
+    const each = span / nBays;
+    flag({ level: each > maxBay + EPS_MM ? 'warning' : 'info', ruleId: 'G3-equal-bays',
+      message: each > maxBay + EPS_MM
+        ? `Bays set by hand to ${nBays}: each bay is ${fmtM(each)}, longer than the ${fmtM(maxBay)} maximum for this duty. Check it.`
+        : `Bays set by hand to ${nBays} equal bays of ${fmtM(each)} (duty maximum ${fmtM(maxBay)}).` });
+  }
   if (input.duty === 'general' && input.maxBayMm === undefined)
     flag({ level: 'info', ruleId: 'G2-bays',
       message: 'General purpose uses 2.0m maximum bays (owner default; public TG20 summaries give 2.0m for load class 3).' });
@@ -368,14 +383,24 @@ export function calculate(input: JobInput, overrides: Partial<Params> = {}): Cal
   const stopEndAccess: 'left' | 'right' | undefined = ladder === 'stop-end-left' ? 'left' : ladder === 'stop-end-right' ? 'right' : undefined;
   const openingMm = ftToMm(P.ladderOpeningFt);
   // Hatches: every boarded lift above the landing (and the landing itself for internal access).
-  const hatchLifts = ladder === 'none' ? [] : boarded.filter((l) => l > landing || (ladder === 'internal' && l === landing));
   const groundEnd: 'left' | 'right' = frontEnd ?? stopEndAccess ?? 'left';
   const hatchEnd: Record<number, 'left' | 'right'> = {};
-  hatchLifts.forEach((l, k) => {
-    // Alternate ends lift by lift. The first hatch above a ground ladder is at the far end from it.
-    const startFar = ladder === 'internal' ? groundEnd : groundEnd === 'left' ? 'right' : 'left';
-    hatchEnd[l] = k % 2 === 0 ? startFar : startFar === 'left' ? 'right' : 'left';
-  });
+  let hatchLifts: number[];
+  if (ladder === 'none') hatchLifts = [];
+  else if (input.hatchPlan) {
+    // Owner t63: each lift above the landing has its own ladder yes/no and end. Internal access always needs the landing hatch.
+    const planned = input.hatchPlan.filter((h) => boarded.includes(h.lift) && h.lift > landing);
+    hatchLifts = [...(ladder === 'internal' ? [landing] : []), ...planned.map((h) => h.lift)].sort((a, b) => a - b);
+    if (ladder === 'internal') hatchEnd[landing] = groundEnd;
+    for (const h of planned) hatchEnd[h.lift] = h.end;
+  } else {
+    hatchLifts = boarded.filter((l) => l > landing || (ladder === 'internal' && l === landing));
+    hatchLifts.forEach((l, k) => {
+      // Alternate ends lift by lift. The first hatch above a ground ladder is at the far end from it.
+      const startFar = ladder === 'internal' ? groundEnd : groundEnd === 'left' ? 'right' : 'left';
+      hatchEnd[l] = k % 2 === 0 ? startFar : startFar === 'left' ? 'right' : 'left';
+    });
+  }
 
   // ---- Lifts 1..n -----------------------------------------------------------
   const boardSel = selectRun(L, boardStock, { maxOverrunMm: P.maxTubeOverrunMm, preference: 'even' });
@@ -741,6 +766,16 @@ export function calculate(input: JobInput, overrides: Partial<Params> = {}): Cal
   }
 
   // ---- 12. Bracing -------------------------------------------------------------
+  // Owner t63: the brace fittings are chosen. double/swivel = a double at the lower end (to the ledger) and a swivel at the
+  // upper end (to the standard); the count is 1 of each either way round.
+  const toFittings = (c: string | undefined, dflt: BraceFittings): BraceFittings => {
+    if (c === 'double-double') return { lower: 'double', upper: 'double' };
+    if (c === 'swivel-swivel') return { lower: 'swivel', upper: 'swivel' };
+    if (c === 'double-swivel') return { lower: 'double', upper: 'swivel' };
+    return dflt;
+  };
+  const boardedBraceF = toFittings(input.braces?.boarded, P.boardedBraceFittings);
+  const unboardedBraceF = toFittings(input.braces?.unboarded, P.unboardedBraceFittings);
   const bracedPairs: number[] = [];
   for (let i = 0; i < nPairs; i += 2) bracedPairs.push(i);
   if (!bracedPairs.includes(nPairs - 1)) bracedPairs.push(nPairs - 1);
@@ -751,7 +786,7 @@ export function calculate(input: JobInput, overrides: Partial<Params> = {}): Cal
       const ft = shortestStock(req, tubeStock)!;
       const bottomBoarded = lift - 1 >= 1 && isBoarded(lift - 1);
       const touchesBoarded = bottomBoarded || isBoarded(lift);
-      const fittings = touchesBoarded ? P.boardedBraceFittings : P.unboardedBraceFittings;
+      const fittings = touchesBoarded ? boardedBraceF : unboardedBraceF;
       const id = add({ kind: 'tube', role: 'ledger-brace', stockFt: ft, lengthMm: ftToMm(ft), requiredMm: req,
         position: { lift, pair: i + 1, xMm: pairX[i], zMm: levels[lift - 1] }, ruleId: 'BR1-ledger-brace-positions',
         reason: `Ledger brace at pair ${i + 1} (pattern 1, 3, 5 … + final pair), ${liftName(lift - 1).toLowerCase()} to lift ${lift}: diagonal ${fmtM(Math.hypot(rowSpacing, h))} + ${P.braceEndAllowanceMm}mm each end → ${fmtFt(ft)}.` });
@@ -763,7 +798,7 @@ export function calculate(input: JobInput, overrides: Partial<Params> = {}): Cal
         // a double clamps to the ledger; a swivel clamps to the standard
         const target = e.f === 'double' ? pieceAt(ledgers[e.lvl][e.row], pairX[i]) : standardAt(e.row, i, e.z);
         fit(e.f, [id, target], 'BR2-ledger-brace-fittings',
-          `Ledger brace at pair ${i + 1}, lift ${lift}: ${e.f} at the ${e.which} end${touchesBoarded ? ' (brace on a boarded lift: swivel to the standard, clear of the boards and toe board)' : ' (unboarded: right-angle coupler to the ledger)'}.`,
+          `Ledger brace at pair ${i + 1}, lift ${lift} (${touchesBoarded ? 'boarded' : 'unboarded'} lift): ${e.f} at the ${e.which} end${e.f === 'swivel' ? ', to the standard' : ', right-angle coupler to the ledger'}.`,
           { lift, pair: i + 1, row: e.row, zMm: e.z });
       }
     }
@@ -796,7 +831,7 @@ export function calculate(input: JobInput, overrides: Partial<Params> = {}): Cal
   flag({ level: 'info', ruleId: 'BR3-sway',
     message: `Façade bracing: ${swaySets} zig-zag line(s) (one per ${P.swayEveryBays} bays), one brace per lift up to the top lift, swivel to the standards.` });
   flag({ level: 'info', ruleId: 'BR2-ledger-brace-fittings',
-    message: `Ledger braces at pairs ${bracedPairs.map((i) => i + 1).join(', ')} in every lift. Braces with an end on a boarded lift: ${P.boardedBraceFittings.lower} + ${P.boardedBraceFittings.upper}; unboarded panels: ${P.unboardedBraceFittings.lower} + ${P.unboardedBraceFittings.upper}.` });
+    message: `Ledger braces at pairs ${bracedPairs.map((i) => i + 1).join(', ')} in every lift. Braces with an end on a boarded lift: ${boardedBraceF.lower} + ${boardedBraceF.upper}; unboarded panels: ${unboardedBraceF.lower} + ${unboardedBraceF.upper}.` });
 
   // ---- 13. Access --------------------------------------------------------------
   const ladderStock = (rise: number) => {
@@ -836,6 +871,12 @@ export function calculate(input: JobInput, overrides: Partial<Params> = {}): Cal
     for (let k = 1; k < boarded.length; k++) {
       const from = boarded[k - 1];
       const to = boarded[k];
+      if (!hatchLifts.includes(to)) {
+        flag({ level: 'info', ruleId: 'A6-ladders', message: `No ladder up to lift ${to} (as selected): no ladder or hatch there.` });
+        continue;
+      }
+      if (input.hatchPlan && from > landing && !hatchLifts.includes(from))
+        flag({ level: 'warning', ruleId: 'A6-ladders', message: `Lift ${to} ladder starts on lift ${from}, which has no ladder up to it. Check how lift ${from} is reached.` });
       const r = levels[to] - levels[from];
       const { req: rq, m: mm } = ladderStock(r);
       if (mm === undefined) {
@@ -880,7 +921,7 @@ export function calculate(input: JobInput, overrides: Partial<Params> = {}): Cal
   const tieEstimate = tieLifts.length * bracedPairs.length;
   const tieSlots: { lift: number; i: number }[] = [];
   for (const lift of tieLifts) for (const i of bracedPairs) tieSlots.push({ lift, i });
-  const nTies = input.ties && input.ties > 0 ? input.ties : P.estimateTies ? tieEstimate : 0;
+  const nTies = input.tiesWanted === false ? 0 : input.ties && input.ties > 0 ? input.ties : P.estimateTies ? tieEstimate : 0;
   const wallGap = input.insideGapMm ?? P.assumedWallGapMm;
   const tieReq = P.transomProjectionMm + rowSpacing + insideWidth + wallGap;
   const tieTube = shortestStock(tieReq, tubeStock);
@@ -901,7 +942,9 @@ export function calculate(input: JobInput, overrides: Partial<Params> = {}): Cal
   }
   if (tieTube === undefined && nTies > 0)
     flag({ level: 'unsupported', ruleId: 'T2-anchor-tie', message: `Tie tube needs ${fmtM(tieReq)}: longer than any stock tube.` });
-  flag({ level: 'warning', ruleId: 'T1-ties',
+  if (input.tiesWanted === false)
+    flag({ level: 'warning', ruleId: 'T1-ties', message: 'Ties set to No: no ties added. The scaffold must still be tied or otherwise stable (compliance sheet or design).' });
+  else flag({ level: 'warning', ruleId: 'T1-ties',
     message: `Ties: ${input.ties ? `${input.ties} as entered` : `${tieEstimate} anchor ties at lifts ${tieLifts.join(', ')} × pairs ${bracedPairs.map((i) => i + 1).join(', ')} (estimated from public minimums)`}. The tie pattern must come from the compliance sheet or a design (sheeting, netting, height and exposure change it).` });
   if (nTies > 0)
     flag({ level: 'info', ruleId: 'T2-anchor-tie',

@@ -1,26 +1,56 @@
-import type { Duty, JobInput, LadderPosition } from '../engine';
+import type { BoardedBraceChoice, Duty, JobInput, LadderPosition, UnboardedBraceChoice } from '../engine';
 
-/** Everything the job form holds, as typed (strings so new jobs can be truly blank). */
+export type LengthUnit = 'ft' | 'm';
+
+/** One lift's ladder choice above the landing (owner t63): ladder up to this lift or not, and which end the hatch is. */
+export interface LiftLadder {
+  on: boolean;
+  end: 'left' | 'right';
+}
+
+export interface Drawing {
+  name: string;
+  type: string;
+  /** Image data URL (downscaled before saving so it fits in the browser's storage). */
+  dataUrl: string;
+}
+
+/**
+ * Everything the job form holds, as typed (strings so new jobs can be truly blank).
+ * Lengths are held in ONE internal unit so switching ft / m never drifts:
+ * lengthMm, kickerMm, insideGapMm, rowSpacingMm in mm; liftHeightM, liftHeightsM, maxBayM in metres.
+ * lengthUnit only changes how they are shown and typed.
+ */
 export interface FormState {
   jobName: string;
   customer: string;
   reference: string;
   address: string;
+  drawing: Drawing | null;
   scaffoldType: 'independent';
   duty: Duty | '';
-  length: string;
-  lengthUnit: 'ft' | 'm';
+  lengthMm: string;
+  lengthUnit: LengthUnit;
   outsideBoards: string;
   insideBoards: string;
   rowSpacingMm: string;
   maxBayM: string;
+  /** Manual number of bays (blank = automatic from duty and length). */
+  bayCount: string;
   lifts: string;
   kickerMm: string;
   liftHeightM: string;
   /** Optional per-lift heights in metres, comma separated. */
   liftHeightsM: string;
   boardedLifts: number[];
+  /** Ground ladder (lands on the first boarded lift). */
   ladder: LadderPosition | '';
+  /** Ladders above the landing, by lift number. Missing = ladder on, default end (alternating). */
+  liftLadders: Record<string, LiftLadder>;
+  bracesBoarded: BoardedBraceChoice;
+  bracesUnboarded: UnboardedBraceChoice;
+  tiesWanted: boolean;
+  /** Optional number of ties (blank = by the tie rule). */
   ties: string;
   insideGapMm: string;
   insideRailMethod: 'stop-ends' | 'base-out' | 'none';
@@ -31,6 +61,32 @@ export interface FormState {
   notes: string;
 }
 
+/* ---- units ---- */
+const MM_PER: Record<LengthUnit, number> = { ft: 304.8, m: 1000 };
+
+/** Show a length held in mm in the chosen unit (ft to 2 dp, m to 3 dp, no trailing zeros). Display only, never stored. */
+export function fromMm(mm: number | string, unit: LengthUnit): string {
+  const n = typeof mm === 'string' ? (mm.trim() === '' ? NaN : Number(mm)) : mm;
+  if (!Number.isFinite(n)) return '';
+  const dp = unit === 'ft' ? 2 : 3;
+  const v = Math.round((n / MM_PER[unit]) * 10 ** dp) / 10 ** dp;
+  return String(v);
+}
+
+/** Turn what the user typed in the chosen unit into mm (NaN if not a number). */
+export function toMm(text: string, unit: LengthUnit): number {
+  if (text.trim() === '') return NaN;
+  const n = Number(text);
+  return Number.isFinite(n) ? n * MM_PER[unit] : NaN;
+}
+
+/** Store mm as a string without float noise (0.1mm is plenty). */
+export const mmString = (mm: number) => (Number.isFinite(mm) ? String(Math.round(mm * 10) / 10) : '');
+
+/** Switching unit only changes the display unit. All held lengths stay exactly as they are. */
+export const switchUnit = (f: FormState, unit: LengthUnit): FormState => ({ ...f, lengthUnit: unit });
+
+/* ---- extras ---- */
 /** True if a saved extra value means "take this" (any number > 0, or an explicit yes/true). */
 export function extraTicked(v: unknown): boolean {
   if (v === true || v === 'true' || v === 'yes' || v === 'on') return true;
@@ -45,44 +101,88 @@ export function extraTicked(v: unknown): boolean {
   return false;
 }
 
-/** Load a form from localStorage, including jobs saved with quantity inputs for extras. */
+export const EXTRA_ITEMS = [
+  'Brick guards', 'Debris netting', 'Monoflex', 'Sign boards', 'Protective foam', 'Cable ties', 'Toggles',
+  'Rope and wheel', 'Crates', 'Sacks', 'Buckets', 'SDS drills', 'Reciprocating saws',
+];
+
+export const RECOMMENDED_LIFT_M = '2';
+
+export const blankForm = (): FormState => ({
+  jobName: '', customer: '', reference: '', address: '', drawing: null, scaffoldType: 'independent', duty: '', lengthMm: '', lengthUnit: 'ft',
+  outsideBoards: '', insideBoards: '', rowSpacingMm: '', maxBayM: '', bayCount: '', lifts: '', kickerMm: '', liftHeightM: RECOMMENDED_LIFT_M, liftHeightsM: '',
+  boardedLifts: [], ladder: '', liftLadders: {}, bracesBoarded: 'swivel-swivel', bracesUnboarded: 'double-double', tiesWanted: true, ties: '',
+  insideGapMm: '', insideRailMethod: 'stop-ends', sheeted: false, scaffSteps: true, extras: {}, notes: '',
+});
+
+/** Load a form from localStorage, including jobs saved before the two-page layout (length typed in ft or m, ties as a number, extras as quantities). */
 export function normalizeForm(raw: unknown): FormState {
   const base = blankForm();
   if (!raw || typeof raw !== 'object') return base;
-  const f = raw as Partial<FormState> & { extras?: Record<string, unknown> };
+  const f = raw as Partial<FormState> & { extras?: Record<string, unknown>; length?: string };
   const extras: Record<string, boolean> = {};
   for (const [name, v] of Object.entries(f.extras ?? {})) {
     if (name === 'Scaff steps') continue;
     extras[name] = extraTicked(v);
   }
   const method = f.insideRailMethod;
+  const unit: LengthUnit = f.lengthUnit === 'm' ? 'm' : 'ft';
+  let lengthMm = typeof f.lengthMm === 'string' ? f.lengthMm : '';
+  if (!lengthMm && typeof f.length === 'string' && f.length.trim() !== '') lengthMm = mmString(toMm(f.length, unit));
+  const { length: _old, ...rest } = f;
+  void _old;
   return {
     ...base,
-    ...f,
+    ...rest,
+    lengthMm,
+    lengthUnit: unit,
+    // Old saved jobs had no lift height default: keep theirs, blank stays blank so nothing changes behind their back.
+    liftHeightM: typeof f.liftHeightM === 'string' ? f.liftHeightM : base.liftHeightM,
+    drawing: f.drawing && typeof f.drawing === 'object' && typeof f.drawing.dataUrl === 'string' ? f.drawing : null,
+    liftLadders: f.liftLadders && typeof f.liftLadders === 'object' ? f.liftLadders : {},
+    bracesBoarded: f.bracesBoarded === 'double-swivel' ? 'double-swivel' : 'swivel-swivel',
+    bracesUnboarded: f.bracesUnboarded === 'swivel-swivel' || f.bracesUnboarded === 'double-swivel' ? f.bracesUnboarded : 'double-double',
+    tiesWanted: f.tiesWanted !== false,
+    bayCount: typeof f.bayCount === 'string' ? f.bayCount : '',
     extras,
     scaffSteps: f.scaffSteps !== false,
     insideRailMethod: method === 'base-out' || method === 'none' ? method : 'stop-ends',
   };
 }
 
-export const EXTRA_ITEMS = [
-  'Brick guards', 'Debris netting', 'Monoflex', 'Sign boards', 'Protective foam', 'Cable ties', 'Toggles',
-  'Rope and wheel', 'Crates', 'Sacks', 'Buckets', 'SDS drills', 'Reciprocating saws',
-];
-
-export const blankForm = (): FormState => ({
-  jobName: '', customer: '', reference: '', address: '', scaffoldType: 'independent', duty: '', length: '', lengthUnit: 'ft',
-  outsideBoards: '', insideBoards: '', rowSpacingMm: '', maxBayM: '', lifts: '', kickerMm: '', liftHeightM: '', liftHeightsM: '',
-  boardedLifts: [], ladder: '', ties: '', insideGapMm: '', insideRailMethod: 'stop-ends', sheeted: false, scaffSteps: true, extras: {}, notes: '',
-});
-
 /** The taught everyday set-up, filled only when the user presses the button. */
 export const taughtSetup = (f: FormState): FormState => ({
   ...f, duty: f.duty || 'general', outsideBoards: f.outsideBoards || '4', insideBoards: f.insideBoards || '2',
-  kickerMm: f.kickerMm || '200', liftHeightM: f.liftHeightM || '2', ladder: f.ladder || 'front-left',
+  kickerMm: f.kickerMm || '200', liftHeightM: f.liftHeightM || RECOMMENDED_LIFT_M, ladder: f.ladder || 'front-left',
 });
 
 const num = (s: string) => (s.trim() === '' ? NaN : Number(s));
+
+export const groundEndOf = (ladder: FormState['ladder']): 'left' | 'right' =>
+  ladder === 'front-right' || ladder === 'stop-end-right' ? 'right' : 'left';
+
+/** The landing is the first boarded lift; the ground ladder goes to it. */
+export const landingOf = (f: FormState) => [...f.boardedLifts].sort((a, b) => a - b)[0];
+
+/** Boarded lifts above the landing: each can have its own ladder up to it. */
+export function upperLadderLifts(f: FormState): number[] {
+  const lifts = Math.max(0, Math.floor(num(f.lifts) || 0));
+  const boarded = [...new Set(f.boardedLifts)].filter((l) => l <= lifts).sort((a, b) => a - b);
+  return boarded.slice(1);
+}
+
+/** Default end for a lift's ladder: alternating, the first one at the far end from the ground ladder (the existing rule). */
+export function defaultHatchEnd(f: FormState, lift: number): 'left' | 'right' {
+  const k = upperLadderLifts(f).indexOf(lift);
+  const g = groundEndOf(f.ladder);
+  const far = g === 'left' ? 'right' : 'left';
+  return k % 2 === 0 ? far : g;
+}
+
+export function liftLadderOf(f: FormState, lift: number): LiftLadder {
+  const saved = f.liftLadders[String(lift)];
+  return { on: saved ? saved.on !== false : true, end: saved?.end === 'left' || saved?.end === 'right' ? saved.end : defaultHatchEnd(f, lift) };
+}
 
 export function toJobInput(f: FormState): { input?: JobInput; missing: string[] } {
   const missing: string[] = [];
@@ -90,7 +190,7 @@ export function toJobInput(f: FormState): { input?: JobInput; missing: string[] 
     if (v.trim() === '' || !Number.isFinite(num(v))) missing.push(name);
   };
   if (!f.duty) missing.push('duty');
-  need(f.length, 'length');
+  need(f.lengthMm, 'length');
   need(f.outsideBoards, 'outside boards');
   need(f.insideBoards, 'inside boards');
   need(f.lifts, 'number of lifts');
@@ -100,10 +200,17 @@ export function toJobInput(f: FormState): { input?: JobInput; missing: string[] 
   if (f.boardedLifts.length === 0) missing.push('boarded lifts');
   if (missing.length) return { missing };
   const lifts = num(f.lifts);
-  const perLift = f.liftHeightsM.split(',').map((s) => s.trim()).filter(Boolean).map(Number);
-  const liftHeightsMm = Array.from({ length: lifts }, (_, i) => Math.round(((perLift[i] ?? num(f.liftHeightM)) as number) * 1000));
+  const perLift = f.liftHeightsM.split(',').map((s) => s.trim());
+  const liftHeightsMm = Array.from({ length: lifts }, (_, i) => {
+    const v = perLift[i] !== undefined && perLift[i] !== '' ? Number(perLift[i]) : num(f.liftHeightM);
+    return Math.round(v * 1000);
+  });
+  const hatchPlan = f.ladder === 'none' ? [] : upperLadderLifts(f)
+    .map((lift) => ({ lift, ...liftLadderOf(f, lift) }))
+    .filter((l) => l.on)
+    .map(({ lift, end }) => ({ lift, end }));
   const input: JobInput = {
-    lengthMm: f.lengthUnit === 'ft' ? num(f.length) * 304.8 : num(f.length) * 1000,
+    lengthMm: num(f.lengthMm),
     duty: f.duty as Duty,
     lifts,
     liftHeightsMm,
@@ -114,7 +221,11 @@ export function toJobInput(f: FormState): { input?: JobInput; missing: string[] 
     ladder: f.ladder as LadderPosition,
     rowSpacingMm: f.rowSpacingMm.trim() ? num(f.rowSpacingMm) : undefined,
     maxBayMm: f.maxBayM.trim() ? Math.round(num(f.maxBayM) * 1000) : undefined,
-    ties: f.ties.trim() ? num(f.ties) : undefined,
+    bayCount: f.bayCount.trim() ? num(f.bayCount) : undefined,
+    hatchPlan,
+    braces: { boarded: f.bracesBoarded, unboarded: f.bracesUnboarded },
+    tiesWanted: f.tiesWanted !== false,
+    ties: f.tiesWanted !== false && f.ties.trim() ? num(f.ties) : undefined,
     insideGapMm: f.insideGapMm?.trim() ? num(f.insideGapMm) : undefined,
     insideRailMethod: f.insideRailMethod ?? 'stop-ends',
     sheeted: !!f.sheeted,
@@ -122,4 +233,18 @@ export function toJobInput(f: FormState): { input?: JobInput; missing: string[] 
     extras: EXTRA_ITEMS.filter((name) => extraTicked(f.extras[name])).map((name) => ({ name, qty: 1 })),
   };
   return { input, missing };
+}
+
+/* ---- sharing / maps ---- */
+export function mapLinks(address: string) {
+  const q = encodeURIComponent(address.replace(/\s*\n\s*/g, ', ').trim());
+  return {
+    waze: `https://waze.com/ul?q=${q}&navigate=yes`,
+    google: `https://www.google.com/maps/search/?api=1&query=${q}`,
+    apple: `https://maps.apple.com/?q=${q}`,
+  };
+}
+
+export function whatsappUrl(text: string) {
+  return `https://wa.me/?text=${encodeURIComponent(text)}`;
 }

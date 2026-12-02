@@ -18,6 +18,12 @@ export function loadJobs(): SavedJob[] {
   }
 }
 
-export function saveJobs(jobs: SavedJob[]) {
-  localStorage.setItem(KEY, JSON.stringify(jobs));
+/** Returns false if the browser refused (usually storage full because of large drawings). */
+export function saveJobs(jobs: SavedJob[]): boolean {
+  try {
+    localStorage.setItem(KEY, JSON.stringify(jobs));
+    return true;
+  } catch {
+    return false;
+  }
 }
