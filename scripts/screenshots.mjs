@@ -48,6 +48,21 @@ try {
     results[`${vp.name}-blank-jobname`] = await page.getByLabel('Job name').inputValue();
     await top(page);
     await page.screenshot({ path: `${OUT}/job-setup-tab-${vp.name}.png`, fullPage: true });
+    if (vp.name === 'mobile') {
+      await page.evaluate(() => {
+        for (const sel of ['.masthead', '.workflow', '.disclaimer']) {
+          const n = document.querySelector(sel);
+          if (n) n.style.display = 'none';
+        }
+      });
+      await page.locator('.setup-start').screenshot({ path: `${OUT}/job-setup-start-mobile.png` });
+      await page.evaluate(() => {
+        for (const sel of ['.masthead', '.workflow', '.disclaimer']) {
+          const n = document.querySelector(sel);
+          if (n) n.style.display = '';
+        }
+      });
+    }
 
     await fillJob(page, { name: '26ft one-lift (spec example)', customer: 'Example', address: 'Test street', lengthFt: 26, lifts: 1 });
     await page.getByRole('button', { name: /13ft tube/ }).click();

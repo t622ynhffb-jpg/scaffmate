@@ -302,18 +302,11 @@ export function App() {
 
       {screen === 'setup' && (
         <main className="setup">
-          <SectionHead index="00" title="Job setup" />
+          <section className="setup-start" data-testid="setup-start">
+          <SectionHead index="00" title="Start" />
           <div className="stack">
-            <Field label="Customer name"><input aria-label="Customer" placeholder="e.g. Acme Scaffolding" value={form.customer} onChange={(e) => set('customer', e.target.value)} /></Field>
-            <Field label="Full site address" help="Include street, town and postcode.">
-              <textarea aria-label="Address" rows={3} placeholder={'e.g. 10 Example Road\nTown\nPostcode'} value={form.address} onChange={(e) => set('address', e.target.value)} />
-            </Field>
-            <div className="grid2">
-              <Field label="Job name"><input aria-label="Job name" placeholder="e.g. Mill Lane front elevation" value={form.jobName} onChange={(e) => set('jobName', e.target.value)} /></Field>
-              <Field label="Job reference"><input className="mono" aria-label="Job reference" placeholder="e.g. JOB-104" value={form.reference ?? ''} onChange={(e) => set('reference', e.target.value)} /></Field>
-            </div>
             <Field label="Scaffold type" help="Independent tube & fitting, straight run. Towers, birdcages and loading bays come later.">
-              <select value={form.scaffoldType} onChange={() => set('scaffoldType', 'independent')}>
+              <select aria-label="Scaffold type" value={form.scaffoldType} onChange={() => set('scaffoldType', 'independent')}>
                 <option value="independent">Independent · tube &amp; fitting</option>
               </select>
             </Field>
@@ -327,6 +320,20 @@ export function App() {
                 <option value="heavy">Heavy duty</option>
               </select>
             </Field>
+          </div>
+          </section>
+
+          <div className="spacer" />
+          <SectionHead index="01" title="Job details" />
+          <div className="stack">
+            <Field label="Customer name"><input aria-label="Customer" placeholder="e.g. Acme Scaffolding" value={form.customer} onChange={(e) => set('customer', e.target.value)} /></Field>
+            <Field label="Full site address" help="Include street, town and postcode.">
+              <textarea aria-label="Address" rows={3} placeholder={'e.g. 10 Example Road\nTown\nPostcode'} value={form.address} onChange={(e) => set('address', e.target.value)} />
+            </Field>
+            <div className="grid2">
+              <Field label="Job name"><input aria-label="Job name" placeholder="e.g. Mill Lane front elevation" value={form.jobName} onChange={(e) => set('jobName', e.target.value)} /></Field>
+              <Field label="Job reference"><input className="mono" aria-label="Job reference" placeholder="e.g. JOB-104" value={form.reference ?? ''} onChange={(e) => set('reference', e.target.value)} /></Field>
+            </div>
             <Field label="Notes"><textarea rows={3} value={form.notes} onChange={(e) => set('notes', e.target.value)} /></Field>
           </div>
 
