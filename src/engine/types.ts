@@ -37,15 +37,15 @@ export interface JobInput {
   maxBayMm?: number;
   /** Gap between the inside edge of the platform and the building, mm (SG4:22 p15: over 225mm needs inside edge protection). */
   insideGapMm?: number;
-  /** Inside guardrail method when the gap is over 225mm: off each stop end (default) or based out on the inside standards. */
-  insideRailMethod?: 'stop-ends' | 'base-out';
+  /** Inside guardrail method when the gap is over 225mm: off each stop end (default), based out on the inside standards, or none. */
+  insideRailMethod?: 'stop-ends' | 'base-out' | 'none';
   /** Scaffold sheeted (2.4m light-duty bays need it unsheeted). */
   sheeted?: boolean;
   /** Take scaff steps for fitting the advance guardrail (owner: a tick box, no number). Default true. */
   scaffSteps?: boolean;
   /** Number of ties entered by the user (engine does not design ties). */
   ties?: number;
-  /** User-selected additional equipment with user quantities. */
+  /** User-ticked additional equipment (qty is 1 when ticked; listed with a tick, no quantity). */
   extras?: { name: string; qty: number }[];
 }
 

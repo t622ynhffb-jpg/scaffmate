@@ -41,7 +41,7 @@ function generateJobs(n: number): JobInput[] {
       insideBoards: pick(r, [0, 1, 2, 3]),
       ladder: pick(r, LADDERS),
       insideGapMm: pick(r, [undefined, 150, 300, 450] as (number | undefined)[]),
-      insideRailMethod: pick(r, ['stop-ends', 'base-out'] as const),
+      insideRailMethod: pick(r, ['stop-ends', 'base-out', 'none'] as const),
     });
   }
   return jobs;
@@ -139,7 +139,7 @@ describe.each(JOBS.map((j, i) => [i, j] as const))('generated job %i', (_i, inpu
   // dropper and little sole board; an end-bay front ladder gets none (stop-end handrails + toe board on pair-1 uprights).
   it('behind a stop-end ladder with inside boards: 2 inside handrails, 1 dropper, 1 little sole board; none for front ladders (owner)', () => {
     const stopEndLadder = ['stop-end-left', 'stop-end-right'].includes(input.ladder);
-    const over = (input.insideGapMm ?? 0) > DEFAULTS.insideGapLimitMm;
+    const over = (input.insideGapMm ?? 0) > DEFAULTS.insideGapLimitMm && input.insideRailMethod !== 'none';
     const want = stopEndLadder && input.insideBoards > 0 && !over;
     const a10 = r.components.filter((c) => c.ruleId === 'A10-ladder-inside-rail');
     expect(a10.filter((c) => c.kind === 'tube')).toHaveLength(want ? 3 : 0);
@@ -149,8 +149,8 @@ describe.each(JOBS.map((j, i) => [i, j] as const))('generated job %i', (_i, inpu
     for (const h of ofRole(r, 'halo-rail')) expect(h.position.end).toBe(end);
   });
 
-  it('gap over 225mm: an inside guardrail run covering the whole length on every lift (owner Q6/Q11)', () => {
-    const over = (input.insideGapMm ?? 0) > DEFAULTS.insideGapLimitMm;
+  it('gap over 225mm: an inside guardrail run covering the whole length on every lift, unless set to none (owner Q6/Q11, t50/t51)', () => {
+    const over = (input.insideGapMm ?? 0) > DEFAULTS.insideGapLimitMm && input.insideRailMethod !== 'none';
     for (let lift = 1; lift <= input.lifts; lift++) {
       const main = ofRole(r, 'inside-handrail', lift).filter((c) => c.ruleId === 'H5-inside-guardrail');
       if (!over) { expect(main).toHaveLength(0); continue; }
@@ -327,7 +327,7 @@ describe.each(JOBS.map((j, i) => [i, j] as const))('generated job %i', (_i, inpu
     for (const l of r.gearList) {
       expect(l.contributions.reduce((s, c) => s + c.qty, 0)).toBe(l.qty);
       if (l.tick) {
-        // tick-box item (scaff steps, owner): one component, shown without a quantity
+        // tick-box item (scaff steps or ticked additional equipment): one component, shown without a quantity
         expect(l.qty).toBe(1);
       } else {
         expect(l.loadingQty % 5).toBe(0);

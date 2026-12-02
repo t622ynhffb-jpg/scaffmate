@@ -6,7 +6,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { RULE_BY_ID, SOURCES, calculate } from '../engine';
 import type { CalcResult, GearLine, RuleStatus } from '../engine';
-import { EXTRA_ITEMS, blankForm, taughtSetup, toJobInput, type FormState } from './form';
+import { EXTRA_ITEMS, blankForm, normalizeForm, taughtSetup, toJobInput, type FormState } from './form';
 import { loadJobs, saveJobs, type SavedJob } from './storage';
 
 const DISCLAIMER = 'Estimator only — not a structural design and not TG20 or SG4 compliance. Ties, rakers and anything flagged must be checked by a competent person.';
@@ -245,7 +245,7 @@ export function App() {
   };
   const open = (id: string) => {
     const j = jobs.find((x) => x.id === id);
-    if (j) { setForm({ ...blankForm(), ...j.form }); setCurrentId(id); setSavedAt(new Date(j.savedAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })); }
+    if (j) { setForm(normalizeForm(j.form)); setCurrentId(id); setSavedAt(new Date(j.savedAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })); }
   };
   const remove = () => {
     if (!currentId) return;
@@ -366,9 +366,9 @@ export function App() {
                 <Field label="Gap to building" hint="mm" help="Over 225mm adds inside guardrails.">
                   <NumField label="Gap to building (mm)" value={form.insideGapMm ?? ''} onChange={(v) => set('insideGapMm', v)} step={25} min={0} unit="mm" />
                 </Field>
-                <Field label="Inside guardrail (gap over 225mm)">
+                <Field label="Inside guardrail (gap over 225mm)" help="Only used when the gap is over 225mm. None means no inside rail.">
                   <Segmented label="Inside guardrail" value={form.insideRailMethod ?? 'stop-ends'} onChange={(v) => set('insideRailMethod', v)}
-                    options={[{ value: 'stop-ends', label: 'Off stop ends' }, { value: 'base-out', label: 'Based out' }]} />
+                    options={[{ value: 'stop-ends', label: 'Off stop ends' }, { value: 'base-out', label: 'Based out' }, { value: 'none', label: 'None' }]} />
                 </Field>
                 <div className="row-between">
                   <span className="field-label">Sheeted</span>
@@ -439,23 +439,29 @@ export function App() {
                   </select>
                 </Field>
                 <p className="help">One gate and a halo at the first ladder; hatches above, alternating ends.</p>
-                <div className="row-between">
-                  <span className="field-label">Scaff steps (advance guardrail)</span>
-                  <Switch label="Scaff steps" checked={form.scaffSteps !== false} onChange={(b) => set('scaffSteps', b)} />
-                </div>
                 <Field label="Ties" hint="blank = estimate"><NumField label="Ties" value={form.ties} onChange={(v) => set('ties', v)} min={0} /></Field>
               </div>
             </section>
 
-            <section>
-              <details className="mini-card">
-                <summary>Additional equipment</summary>
-                <div className="grid2">
-                  {EXTRA_ITEMS.map((name) => (
-                    <Field key={name} label={name}><input inputMode="numeric" value={form.extras[name] ?? ''} onChange={(e) => set('extras', { ...form.extras, [name]: e.target.value })} /></Field>
-                  ))}
-                </div>
-              </details>
+            <section id="additional-equipment">
+              <SectionHead index="05" title="Additional equipment" />
+              <p className="help">Tick what you are taking. Ticked items show on the loadout with a tick, no number.</p>
+              <ul className="tick-list">
+                <li>
+                  <label className="tick-row">
+                    <input type="checkbox" checked={form.scaffSteps !== false} onChange={(e) => set('scaffSteps', e.target.checked)} />
+                    <span>Scaff steps</span>
+                  </label>
+                </li>
+                {EXTRA_ITEMS.map((name) => (
+                  <li key={name}>
+                    <label className="tick-row">
+                      <input type="checkbox" checked={!!form.extras[name]} onChange={(e) => set('extras', { ...form.extras, [name]: e.target.checked })} />
+                      <span>{name}</span>
+                    </label>
+                  </li>
+                ))}
+              </ul>
               <button className="btn" onClick={() => setForm((f) => taughtSetup(f))}>Fill taught set-up</button>
               <p className="help">Fills any blank: general purpose, 4 + 2 boards, 200mm kicker, 2m lifts, front ladder.</p>
             </section>

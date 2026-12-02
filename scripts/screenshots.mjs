@@ -56,6 +56,21 @@ try {
     } else {
       await page.locator('.results').screenshot({ path: `${OUT}/26ft-one-lift-mobile.png` });
       await top(page); await page.screenshot({ path: `${OUT}/26ft-one-lift-full-mobile.png`, fullPage: true });
+      // new additional-equipment tick list: hide the sticky header so the section head is in the shot
+      await page.evaluate(() => {
+        for (const sel of ['.masthead', '.workflow', '.disclaimer']) {
+          const n = document.querySelector(sel);
+          if (n) n.style.display = 'none';
+        }
+        document.querySelector('#additional-equipment')?.scrollIntoView({ block: 'start' });
+      });
+      await page.locator('#additional-equipment').screenshot({ path: `${OUT}/additional-equipment-mobile.png` });
+      await page.evaluate(() => {
+        for (const sel of ['.masthead', '.workflow', '.disclaimer']) {
+          const n = document.querySelector(sel);
+          if (n) n.style.display = '';
+        }
+      });
     }
     results[`${vp.name}-26ft-lines`] = await page.locator('.gear-row .gear-head').allInnerTexts();
 

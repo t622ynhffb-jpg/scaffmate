@@ -120,7 +120,9 @@ export function calculate(input: JobInput, overrides: Partial<Params> = {}): Cal
   // A guarded lift needs the handrail allowance above it: boarded lifts always, unboarded lifts when they carry a single guardrail (H1b).
   const topGuarded = P.singleGuardrailOnUnboarded ? input.lifts : topBoarded;
   const fullReq = Math.max(levels[topGuarded] + P.handrailAllowanceMm, topLevel + P.topLiftConnectionMm);
-  const gapOver = input.insideGapMm !== undefined && input.insideGapMm > P.insideGapLimitMm;
+  const gapWide = input.insideGapMm !== undefined && input.insideGapMm > P.insideGapLimitMm;
+  // Owner (t50/t51): "None" means no inside guardrail, even if the gap is over 225mm.
+  const gapOver = gapWide && input.insideRailMethod !== 'none';
   // Inside rails fix to the inside standards when based out, with no inside boards, or on an unboarded top lift.
   const railsOnInsideStandards = gapOver && (input.insideRailMethod === 'base-out' || input.insideBoards === 0 || input.lifts > Math.max(...input.boardedLifts));
   const intReq = railsOnInsideStandards ? fullReq : Math.max(levels[topBoarded] + P.intermediateInsideProjectionMm, topLevel + P.topLiftConnectionMm);
@@ -904,7 +906,12 @@ export function calculate(input: JobInput, overrides: Partial<Params> = {}): Cal
   if (nTies > 0)
     flag({ level: 'info', ruleId: 'T2-anchor-tie',
       message: `Each anchor tie: 1 anchor + its own ${tieTube ?? '?'}ft structural transom reaching the wall + 2 doubles (under the ledgers or off the uprights). Not a board transom on wraps (owner).` });
-  if (input.insideGapMm === undefined) {
+  if (input.insideRailMethod === 'none') {
+    flag({ level: 'info', ruleId: 'H5-inside-guardrail',
+      message: gapWide
+        ? `Inside guardrail set to none: no inside guardrail added, even though the gap (${input.insideGapMm}mm) is over ${P.insideGapLimitMm}mm (owner).`
+        : 'Inside guardrail set to none: no inside guardrail added (owner).' });
+  } else if (input.insideGapMm === undefined) {
     flag({ level: 'info', ruleId: 'H5-inside-guardrail',
       message: `Gap to the building not entered: no inside guardrail added (needed over ${P.insideGapLimitMm}mm, SG4:22 p15). Tie transoms assume a ${P.assumedWallGapMm}mm gap.` });
   } else if (gapOver) {
@@ -919,7 +926,7 @@ export function calculate(input: JobInput, overrides: Partial<Params> = {}): Cal
     flag({ level: 'unsupported', ruleId: 'R1-rakers',
       message: `${input.insideBoards} inside boards (more than ${P.rakerInsideBoardTrigger}, beyond TG20:21 compliance sheets): inside rakers and check fittings may be required. Not calculated: needs a design.` });
   for (const x of input.extras ?? [])
-    if (x.qty > 0) add({ kind: 'equipment', role: 'extra', name: x.name, qty: x.qty, position: {}, ruleId: 'X1-extras', reason: `${x.name}: quantity entered by user.` });
+    if (x.qty > 0) add({ kind: 'equipment', role: 'extra', name: x.name, qty: 1, position: {}, ruleId: 'X1-extras', reason: `${x.name}: ticked by the user.` });
   flag({ level: 'info', ruleId: 'G4-standard-pairs', message: 'Straight run only: corners and returns are not calculated yet.' });
 
   // ---- 16. Aggregate ---------------------------------------------------------------

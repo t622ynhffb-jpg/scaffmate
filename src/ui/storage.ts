@@ -1,4 +1,4 @@
-import type { FormState } from './form';
+import { normalizeForm, type FormState } from './form';
 
 export interface SavedJob {
   id: string;
@@ -11,7 +11,8 @@ const KEY = 'scaffmate.jobs.v1';
 export function loadJobs(): SavedJob[] {
   try {
     const raw = localStorage.getItem(KEY);
-    return raw ? (JSON.parse(raw) as SavedJob[]) : [];
+    const jobs = raw ? (JSON.parse(raw) as SavedJob[]) : [];
+    return Array.isArray(jobs) ? jobs.map((j) => ({ ...j, form: normalizeForm(j.form) })) : [];
   } catch {
     return [];
   }

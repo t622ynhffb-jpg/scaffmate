@@ -71,7 +71,7 @@ export function buildGearList(components: Component[], loadingMultiple = 5): Gea
       contributions,
       loadingQty: Math.ceil(line.qty / loadingMultiple) * loadingMultiple,
       hasAssumption: contributions.some((c) => c.status === 'assumption'),
-      ...(rest.key === 'equip-scaff-steps' ? { tick: true, qty: 1, loadingQty: 1 } : {}),
+      ...(rest.key === 'equip-scaff-steps' || rest.key.startsWith('extra-') ? { tick: true, qty: 1, loadingQty: 1 } : {}),
     });
   }
   out.sort((a, b) => {

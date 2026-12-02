@@ -23,11 +23,46 @@ export interface FormState {
   ladder: LadderPosition | '';
   ties: string;
   insideGapMm: string;
-  insideRailMethod: 'stop-ends' | 'base-out';
+  insideRailMethod: 'stop-ends' | 'base-out' | 'none';
   sheeted: boolean;
   scaffSteps: boolean;
-  extras: Record<string, string>;
+  /** Ticked additional equipment. Old saved jobs may still hold quantity strings; use extraTicked / normalizeForm. */
+  extras: Record<string, boolean>;
   notes: string;
+}
+
+/** True if a saved extra value means "take this" (any number > 0, or an explicit yes/true). */
+export function extraTicked(v: unknown): boolean {
+  if (v === true || v === 'true' || v === 'yes' || v === 'on') return true;
+  if (typeof v === 'number') return v > 0;
+  if (typeof v === 'string') {
+    const t = v.trim().toLowerCase();
+    if (t === 'true' || t === 'yes' || t === 'on') return true;
+    if (t === '') return false;
+    const n = Number(t);
+    if (Number.isFinite(n)) return n > 0;
+  }
+  return false;
+}
+
+/** Load a form from localStorage, including jobs saved with quantity inputs for extras. */
+export function normalizeForm(raw: unknown): FormState {
+  const base = blankForm();
+  if (!raw || typeof raw !== 'object') return base;
+  const f = raw as Partial<FormState> & { extras?: Record<string, unknown> };
+  const extras: Record<string, boolean> = {};
+  for (const [name, v] of Object.entries(f.extras ?? {})) {
+    if (name === 'Scaff steps') continue;
+    extras[name] = extraTicked(v);
+  }
+  const method = f.insideRailMethod;
+  return {
+    ...base,
+    ...f,
+    extras,
+    scaffSteps: f.scaffSteps !== false,
+    insideRailMethod: method === 'base-out' || method === 'none' ? method : 'stop-ends',
+  };
 }
 
 export const EXTRA_ITEMS = [
@@ -84,7 +119,7 @@ export function toJobInput(f: FormState): { input?: JobInput; missing: string[] 
     insideRailMethod: f.insideRailMethod ?? 'stop-ends',
     sheeted: !!f.sheeted,
     scaffSteps: f.scaffSteps !== false,
-    extras: Object.entries(f.extras).map(([name, q]) => ({ name, qty: Number(q) || 0 })).filter((x) => x.qty > 0),
+    extras: EXTRA_ITEMS.filter((name) => extraTicked(f.extras[name])).map((name) => ({ name, qty: 1 })),
   };
   return { input, missing };
 }

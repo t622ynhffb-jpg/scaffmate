@@ -457,4 +457,24 @@ describe('Researched guidance rules', () => {
     expect(r.components.filter((c) => c.kind === 'fitting' && c.ruleId === 'T2-anchor-tie')).toHaveLength(2 * ties);
     expect(ofRole(r, 'structural-transom').every((c) => c.ruleId !== 'T2-anchor-tie' && c.stockFt === 5)).toBe(true);
   });
+  // OWNER RULE CHANGE (t50/t51): a third option, None, adds no inside guardrail even when the gap is over 225mm.
+  it('inside guardrail None: no inside rail gear when the gap is over 225mm (owner)', () => {
+    const r = run({ lengthMm: ft(26), lifts: 1, boardedLifts: [1], insideGapMm: 300, insideRailMethod: 'none' });
+    expect(r.components.some((c) => c.ruleId === 'H5-inside-guardrail' && (c.kind === 'tube' || c.kind === 'fitting'))).toBe(false);
+    expect(r.flags.some((f) => f.ruleId === 'H5-inside-guardrail' && /set to none/.test(f.message))).toBe(true);
+    // existing options are unchanged
+    const off = run({ lengthMm: ft(26), lifts: 1, boardedLifts: [1], insideGapMm: 300, insideRailMethod: 'stop-ends' });
+    expect(off.components.filter((c) => c.kind === 'fitting' && c.ruleId === 'H5-inside-guardrail')).toHaveLength(4);
+  });
+  // OWNER: additional equipment is a tick list (no quantities), including scaff steps.
+  it('ticked additional equipment appears as a tick, no quantity; unticked is omitted', () => {
+    const r = run({ lengthMm: ft(13), lifts: 1, boardedLifts: [1], extras: [{ name: 'Brick guards', qty: 4 }, { name: 'Monoflex', qty: 1 }] });
+    const bricks = r.gearList.find((l) => l.item === 'Brick guards')!;
+    expect(bricks.tick).toBe(true);
+    expect(bricks.qty).toBe(1);
+    expect(r.gearList.find((l) => l.item === 'Monoflex')?.tick).toBe(true);
+    expect(r.gearList.some((l) => l.item === 'Debris netting')).toBe(false);
+    expect(r.gearList.find((l) => l.item === 'Scaff steps')?.tick).toBe(true);
+  });
+
 });

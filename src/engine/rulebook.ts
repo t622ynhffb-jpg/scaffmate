@@ -165,7 +165,7 @@ export const RULES: Rule[] = [
     text: 'Owner: "all toe boards need 2 uprights or droppers on them, so can be fixed each end". Every toe-board end that does not land at a standard (within 150mm) gets a dropper: one 5ft tube, two doubles (to the main and intermediate guardrail), one wrap (to the toe board). Two toe boards butting at the same point share one dropper.' },
   { id: 'H5-inside-guardrail', title: 'Inside guardrail (gap to building over 225mm)', status: 'confirmed', spec: '§12, §13; owner answer 1 Dec 2026 (Q6, Q11)',
     sources: ['sg4p15'],
-    text: 'When the gap to the building is over 225mm (SG4:22 p15), every boarded lift gets a main and intermediate inside guardrail; unboarded lifts a single one. Owner: they "come off each stop end" (default: along the inside board edge, joined to the stop-end guardrails with a double each end, sleeves at joints), or "base it out so it didn\'t have inside boards and fix to inside uprights" (option: a double at every inside standard).' },
+    text: 'When the gap to the building is over 225mm (SG4:22 p15), every boarded lift gets a main and intermediate inside guardrail; unboarded lifts a single one — unless the user chooses None, in which case no inside guardrail is added. Owner: they "come off each stop end" (default: along the inside board edge, joined to the stop-end guardrails with a double each end, sleeves at joints), or "base it out so it didn\'t have inside boards and fix to inside uprights" (option: a double at every inside standard). A third option, None, skips the inside rail (owner t50/t51).' },
   { id: 'H6-kicker-intermediate', title: 'Advance guardrail after the kicker lift', status: 'confirmed', spec: '§7, §12; owner answer 1 Dec 2026 (follow-up 5)',
     sources: ['sg4p35'],
     text: 'Owner: "after the kicker lift ... It needs to block you and use scaff steps to put the advance handrail in". No intermediate handrail is added at the kicker lift: the kicker boxed handrail blocks you, and the next lift\'s guardrails go in first as an advance guardrail, fitted from scaff steps. Those guardrails are already counted on lift 1 (H1/H3), so nothing extra in tube or fittings.' },
@@ -225,7 +225,7 @@ export const RULES: Rule[] = [
     sources: ['tg20OpSlides'],
     text: 'More than three inside boards: rakers and check fittings may be needed. Flagged for design, not calculated. TG20:21 compliance sheets cover up to 3 inside boards.' },
   { id: 'X1-extras', title: 'User-selected equipment', status: 'confirmed', spec: '§24',
-    text: 'Additional equipment the user selects is listed with the user\'s quantity.' },
+    text: 'Additional equipment the user ticks (including scaff steps) is listed with a tick and no quantity.' },
   { id: 'X2-loading', title: 'Loading quantities', status: 'confirmed', spec: '§24',
     text: 'Loading quantity rounds each line up to the next multiple of 5; it is shown separately and never used as the calculated count.' },
 ];
