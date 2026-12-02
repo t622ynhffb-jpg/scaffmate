@@ -51,10 +51,11 @@ export interface JobInput {
   bayCount?: number;
   /**
    * Per-lift ladder plan for the lifts above the ground ladder (owner t63: each lift has ladder yes/no and where it goes).
-   * When given, only these boarded lifts get a through-lift ladder and hatch, at the chosen end. When omitted, every
-   * boarded lift above the landing gets one, alternating ends (previous behaviour).
+   * When given, only these boarded lifts get a ladder. access is front or stop-end (a gate, owner t64) or internal
+   * (a hatch). When access is omitted it is a hatch, so old saved jobs stay the same. When the plan itself is omitted,
+   * every boarded lift above the landing gets a hatch, alternating ends (previous behaviour).
    */
-  hatchPlan?: { lift: number; end: 'left' | 'right' }[];
+  hatchPlan?: { lift: number; end: 'left' | 'right'; access?: LiftAccess }[];
   /** Ledger-brace end fittings chosen by the user (owner t63). Boarded: double/swivel or swivel/swivel; unboarded adds double/double. */
   braces?: { boarded?: BoardedBraceChoice; unboarded?: UnboardedBraceChoice };
   /** Ties yes/no (owner t63). Default true. When false no ties are added. */
@@ -63,6 +64,7 @@ export interface JobInput {
 
 export type BoardedBraceChoice = 'double-swivel' | 'swivel-swivel';
 export type UnboardedBraceChoice = 'double-double' | 'swivel-swivel' | 'double-swivel';
+export type LiftAccess = 'front' | 'stop-end' | 'internal';
 
 export type ComponentKind = 'tube' | 'board' | 'fitting' | 'equipment';
 

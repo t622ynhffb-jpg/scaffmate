@@ -182,7 +182,7 @@ describe('ladders: each boarded lift above the landing has its own ladder yes/no
   it('a gap in the ladders (lift 3 on, lift 2 off) is flagged to check', () => {
     const r = calc(job({ lifts: '3', liftLadders: { '2': { on: false, end: 'right' } } }));
     expect(count(r, 'ladder')).toBe(2);
-    expect(r.flags.some((x) => x.level === 'warning' && /lift 2, which has no ladder up to it/.test(x.message))).toBe(true);
+    expect(r.flags.some((x) => x.level === 'info' && x.message === 'No ladder to lift 2 from below. Check how access is reached (e.g. from roof).')).toBe(true);
   });
 
   it('No ladder at the ground means no ladders, gates or hatches', () => {
@@ -193,8 +193,8 @@ describe('ladders: each boarded lift above the landing has its own ladder yes/no
 
   it('liftLadderOf falls back to on + default end', () => {
     const f = job();
-    expect(liftLadderOf(f, 2)).toEqual({ on: true, end: 'right' });
-    expect(liftLadderOf({ ...f, liftLadders: { '2': { on: false, end: 'left' } } }, 2)).toEqual({ on: false, end: 'left' });
+    expect(liftLadderOf(f, 2)).toEqual({ on: true, end: 'right', access: 'internal' });
+    expect(liftLadderOf({ ...f, liftLadders: { '2': { on: false, end: 'left' } } }, 2)).toEqual({ on: false, end: 'left', access: 'internal' });
   });
 });
 

@@ -5,7 +5,7 @@ import { chromium, devices } from 'playwright';
 
 const URL_ = process.argv[2];
 const OUT = resolve(process.cwd(), '../screenshots');
-const DRAWING = resolve(OUT, '26ft-one-lift-plan-mobile.png');
+const DRAWING = resolve(OUT, 'user-site-photo.jpg');
 const browser = await chromium.launch();
 const ctx = await browser.newContext({ ...devices['iPhone 14'] });
 const page = await ctx.newPage();
@@ -18,12 +18,18 @@ try {
   await page.goto(URL_);
   await page.getByLabel('Job name').fill('Mill Lane front');
   await page.getByLabel('Address', { exact: true }).fill('10 Example Road\nTown\nAB1 2CD');
-  await page.getByLabel('Upload drawing').setInputFiles(DRAWING);
-  await page.locator('.drawing-preview').waitFor();
-  r.mapLinks = await page.locator('.map-links a').evaluateAll((as) => as.map((a) => a.getAttribute('href')));
-  r.drawingStoredBytes = await page.locator('.drawing-preview').evaluate((i) => i.src.length);
+  r.mapLinks = await page.locator('.map-links a').evaluateAll((as) => as.map((a) => ({ name: a.textContent.trim(), href: a.getAttribute('href'), target: a.getAttribute('target'), rel: a.getAttribute('rel') })));
+  r.page1HasOurSketch = await page.locator('.drawing-preview').count();
+  r.uploadPromptVisible = await page.getByRole('button', { name: /Upload drawing/ }).isVisible().catch(() => false)
+    || await page.getByText(/Upload drawing/).isVisible();
   await page.evaluate(() => window.scrollTo(0, 0));
   await page.screenshot({ path: `${OUT}/t63-page-1-iphone.png`, fullPage: true });
+  // User's own photo only — never our generated sketch.
+  await page.getByLabel('Upload drawing').setInputFiles(DRAWING);
+  await page.locator('.drawing-preview').waitFor();
+  r.drawingAlt = await page.locator('.drawing-preview').getAttribute('alt');
+  r.drawingStoredBytes = await page.locator('.drawing-preview').evaluate((i) => i.src.length);
+  r.drawingIsOurSketch = await page.locator('.drawing-preview').evaluate((i) => /PLAN|ELEVATION|Bay 1/i.test(i.alt || '') || /26ft-one-lift-plan/.test(i.src));
 
   await page.getByRole('button', { name: /Continue to scaffold/i }).click();
   await page.getByLabel('Duty').selectOption('general');
@@ -44,7 +50,7 @@ try {
   await page.getByLabel('Gap from structure', { exact: true }).fill('1');
   await page.getByLabel('Number of lifts', { exact: true }).fill('3');
   await page.getByLabel('Kicker height', { exact: true }).fill('0.66');
-  await page.getByLabel('Ladder position').selectOption('front-left');
+  await page.getByLabel('Ladder position', { exact: true }).selectOption('front-left');
   r.liftHeightShown = await page.getByLabel('Lift height', { exact: true }).inputValue();
   r.bays = await page.locator('.baybar > div').count();
   await page.getByRole('switch', { name: 'Ladder up to lift 3' }).click();
@@ -58,6 +64,12 @@ try {
   r.tiesLineWhenNo = await page.locator('.gear-row', { hasText: 'Anchor ties' }).count();
   await page.getByRole('radio', { name: 'Yes', exact: true }).click();
   r.tiesLineWhenYes = await page.locator('.gear-row', { hasText: 'Anchor ties' }).count();
+  // Owner t64: front ladder up to lift 2 is a gate. (lift 3 was turned off earlier)
+  await page.getByLabel('Lift 2 ladder position').selectOption('front-left');
+  r.upperGates = await page.locator('.gear-row', { hasText: 'Ladder gates' }).locator('.qty').innerText();
+  r.upperHatches = await page.locator('.gear-row', { hasText: 'Ladder hatch openings' }).locator('.qty').innerText().catch(() => '0');
+  await page.getByRole('button', { name: 'View sketches' }).click();
+  await page.locator('#job-sketches [data-sketch="elevation"]').waitFor();
 
   await page.evaluate(() => window.scrollTo(0, 0));
   await page.screenshot({ path: `${OUT}/t63-page-2-top-iphone.png` });
@@ -67,6 +79,14 @@ try {
   await page.evaluate(() => document.querySelector('#additional-equipment')?.scrollIntoView({ block: 'end' }));
   await page.screenshot({ path: `${OUT}/t63-page-2-bottom-iphone.png` });
   await page.screenshot({ path: `${OUT}/t63-page-2-full-iphone.png`, fullPage: true });
+  await page.evaluate(() => {
+    for (const sel of ['.masthead', '.workflow', '.disclaimer']) { const n = document.querySelector(sel); if (n) n.style.display = 'none'; }
+    document.querySelectorAll('.sketch-frame').forEach((n) => { n.style.overflow = 'visible'; n.style.maxHeight = 'none'; });
+  });
+  await page.locator('#job-sketches [data-sketch="elevation"]').scrollIntoViewIfNeeded();
+  await page.locator('#job-sketches [data-sketch="elevation"]').screenshot({ path: `${OUT}/t64-upper-front-gate-elevation-iphone.png` });
+  await page.locator('#job-sketches').screenshot({ path: `${OUT}/t64-page-2-sketches-iphone.png` });
+  await page.evaluate(() => { for (const sel of ['.masthead', '.workflow', '.disclaimer']) { const n = document.querySelector(sel); if (n) n.style.display = ''; } });
 
   await page.getByRole('tab', { name: /Job setup/i }).click();
   const wa = await page.getByRole('link', { name: /Share on WhatsApp/ }).getAttribute('href');

@@ -1,11 +1,26 @@
-import type { BoardedBraceChoice, Duty, JobInput, LadderPosition, UnboardedBraceChoice } from '../engine';
+import type { BoardedBraceChoice, Duty, JobInput, LadderPosition, LiftAccess, UnboardedBraceChoice } from '../engine';
 
 export type LengthUnit = 'ft' | 'm';
 
-/** One lift's ladder choice above the landing (owner t63): ladder up to this lift or not, and which end the hatch is. */
+/** One lift's ladder choice above the landing. access is front or stop-end (a gate) or through the lift (a hatch). */
 export interface LiftLadder {
   on: boolean;
   end: 'left' | 'right';
+  access?: LiftAccess;
+}
+
+export function liftAccessValue(ll: LiftLadder): string {
+  const a = ll.access ?? 'internal';
+  return a === 'internal' ? `internal-${ll.end}` : a === 'front' ? `front-${ll.end}` : `stop-end-${ll.end}`;
+}
+
+export function parseLiftAccess(v: string): Pick<LiftLadder, 'access' | 'end'> {
+  if (v === 'front-left') return { access: 'front', end: 'left' };
+  if (v === 'front-right') return { access: 'front', end: 'right' };
+  if (v === 'stop-end-left') return { access: 'stop-end', end: 'left' };
+  if (v === 'stop-end-right') return { access: 'stop-end', end: 'right' };
+  if (v === 'internal-right') return { access: 'internal', end: 'right' };
+  return { access: 'internal', end: 'left' };
 }
 
 export interface Drawing {
@@ -181,7 +196,8 @@ export function defaultHatchEnd(f: FormState, lift: number): 'left' | 'right' {
 
 export function liftLadderOf(f: FormState, lift: number): LiftLadder {
   const saved = f.liftLadders[String(lift)];
-  return { on: saved ? saved.on !== false : true, end: saved?.end === 'left' || saved?.end === 'right' ? saved.end : defaultHatchEnd(f, lift) };
+  const access: LiftAccess = saved?.access === 'front' || saved?.access === 'stop-end' ? saved.access : 'internal';
+  return { on: saved ? saved.on !== false : true, end: saved?.end === 'left' || saved?.end === 'right' ? saved.end : defaultHatchEnd(f, lift), access };
 }
 
 export function toJobInput(f: FormState): { input?: JobInput; missing: string[] } {
@@ -208,7 +224,7 @@ export function toJobInput(f: FormState): { input?: JobInput; missing: string[] 
   const hatchPlan = f.ladder === 'none' ? [] : upperLadderLifts(f)
     .map((lift) => ({ lift, ...liftLadderOf(f, lift) }))
     .filter((l) => l.on)
-    .map(({ lift, end }) => ({ lift, end }));
+    .map(({ lift, end, access }) => ({ lift, end, access }));
   const input: JobInput = {
     lengthMm: num(f.lengthMm),
     duty: f.duty as Duty,

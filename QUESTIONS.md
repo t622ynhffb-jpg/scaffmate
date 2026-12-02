@@ -29,17 +29,17 @@ Behind the ladder is now confirmed:
 - **Stop-end ladder:** 2 inside handrails (main and middle), each from the corner upright to the dropper with a double at each end. Plus a little sole board as the toe board (2 clips), held by the dropper's wrap.
 - **Front ladder in the end bay:** nothing behind it. The stop-end handrails close the gap, and the toe board fixes to both stop-end uprights (pair 1).
 
-**New with the two-page layout (2 Dec 2026). Until you answer, the app does what is in brackets.**
+**Answered 2 Dec 2026 (two-page layout questions):**
 
-**Q2. Ladder from the front or a stop end to a lift higher up: gate or hatch?** (Now: only the ground ladder comes in through a gate. Every ladder higher up goes through a hatch at the end you pick.)
+**Q2. Ladder from the front or a stop end to a lift higher up: gate or hatch?** Answered: a gate (and halo). Only a ladder through the lift gets a hatch. Built in.
 
-**Q3. Double/swivel brace: which end gets the double?** (Now: the double is at the bottom on the ledger, the swivel at the top on the standard. The count is the same either way.)
+**Q3. Double/swivel brace: which end gets the double?** Answered: the top end is a double on the ledger; the bottom end is a swivel on the upright, close to the boards. The fittings count is the same (one of each). Built in.
 
-**Q4. Do the sway braces follow the brace choice?** (Now: sway braces stay swivel/swivel.)
+**Q4. Do the sway braces follow the brace choice?** Answered: no. Sway braces stay swivel/swivel. Built in (unchanged).
 
-**Q5. If a boarded lift has no ladder but the lift above it does, how do you get up?** (Now: the ladder above still starts from that lift, and the app shows a warning to check it.)
+**Q5. If a boarded lift has no ladder but the lift above it does, how do you get up?** Answered: warn only, never add a ladder automatically. Access may come from the roof onto a higher lift and down, with none from the ground. The app keeps the ladder as selected and notes: "No ladder to this lift from below. Check how access is reached (e.g. from roof)." Built in.
 
-**Q6. Gap from the structure: you typed 2225mm. We read it as 225mm.** (Now: the inside handrail choice shows when the gap is over 225mm.)
+**Q6. Gap from the structure: 2225mm or 225mm?** Answered: 225mm (if the gap to the building is more than 225mm, an inside guardrail is needed). Built in.
 
 ## Lower priority
 - **Ladder sizes:** 3, 4, 5, 6, 7 and 8m. Anything else?

@@ -182,9 +182,19 @@ function buildElevation(r: CalcResult, unit: SketchUnit): SketchView {
   }
 
   const opening = Z(P.ladderOpeningFt * 304.8);
-  const hasFrontOpening = comps.some((c) => c.role === 'ladder-gate') && comps.some((c) => c.role === 'halo-rail' && /front/.test(c.position.note ?? ''));
-  const landingLift = comps.find((c) => c.role === 'ladder-gate' || (c.role === 'ladder' && c.position.lift))?.position.lift ?? g.boardedLifts[0];
-  const groundEnd = (comps.find((c) => c.role === 'ladder')?.position.end ?? 'left') as 'left' | 'right';
+  const frontGateAt = (lift: number) =>
+    comps.some((c) => c.role === 'ladder-gate' && c.position.lift === lift)
+    && comps.some((c) => c.role === 'halo-rail' && c.position.lift === lift && /front/.test(c.position.note ?? ''));
+  const stopEndAt = (lift: number) =>
+    comps.some((c) => c.role === 'halo-rail' && c.position.lift === lift && /across the stop end|stop end/.test(c.reason ?? ''))
+    && !frontGateAt(lift);
+  const landingLift = comps.find((c) => c.role === 'ladder' && /Ground to/.test(c.reason))?.position.lift
+    ?? comps.find((c) => c.role === 'ladder-gate' || (c.role === 'ladder' && c.position.lift))?.position.lift
+    ?? g.boardedLifts[0];
+  const gateEnd = (lift: number) =>
+    (comps.find((c) => c.role === 'ladder-gate' && c.position.lift === lift)?.position.end
+      ?? comps.find((c) => c.role === 'ladder' && c.position.lift === lift)?.position.end
+      ?? 'left') as 'left' | 'right';
 
   const railH = Z(P.handrailAllowanceMm);
   const mainOff = railH;
@@ -196,9 +206,10 @@ function buildElevation(r: CalcResult, unit: SketchUnit): SketchView {
 
   for (const lift of g.boardedLifts) {
     const z = levels[lift];
-    const isLanding = lift === landingLift && hasFrontOpening;
-    const x0 = isLanding ? gapX0(groundEnd) : left;
-    const x1 = isLanding ? gapX1(groundEnd) : right;
+    const open = frontGateAt(lift);
+    const end = gateEnd(lift);
+    const x0 = open ? gapX0(end) : left;
+    const x1 = open ? gapX1(end) : right;
     // yellow boarded deck planks (full run — the opening is in the guardrail, not the boards)
     for (const off of [5, 1, -3]) {
       els.push({ kind: 'line', role: 'platform', x1: left, y1: Y(z) - off, x2: right, y2: Y(z) - off });
@@ -206,7 +217,7 @@ function buildElevation(r: CalcResult, unit: SketchUnit): SketchView {
     for (const x of pairX) {
       els.push({ kind: 'circle', role: 'transom', cx: x, cy: Y(z), r: 2.5 });
     }
-    const leftBusy = (isLanding && groundEnd === 'left')
+    const leftBusy = (open && end === 'left')
       || comps.some((c) => (c.role === 'ladder' || c.role === 'ladder-hatch' || c.role === 'ladder-gate') && c.position.lift === lift && (c.position.end ?? 'left') === 'left');
     els.push({ kind: 'label', role: 'lift-label', x: leftBusy ? left + opening + 10 : left + 5, y: Y(z) - 9, text: `Lift ${lift}`, anchor: 'start' });
     if (comps.some((c) => c.role === 'handrail' && c.position.lift === lift))
@@ -237,25 +248,28 @@ function buildElevation(r: CalcResult, unit: SketchUnit): SketchView {
   }
 
   const ladders = ofRole(comps, 'ladder');
-  const isInternal = ladders.length > 0 && !comps.some((c) => c.role === 'halo-rail') && !comps.some((c) => c.role === 'ladder-gate');
-  const stopEndLadder = comps.some((c) => c.role === 'halo-rail' && /across the stop end|stop end/.test(c.reason ?? ''))
-    || (comps.some((c) => c.role === 'halo-rail') && !hasFrontOpening);
   const groundLadders = ladders.filter((c) => /Ground to/.test(c.reason));
-  const upperLadders = ladders.filter((c) => /through the hatch/.test(c.reason));
+  const upperLadders = ladders.filter((c) => !/Ground to/.test(c.reason));
   const along = Z(P.ladderProjectionMm);
 
-  // Opening, halo and gate on the FACE of the front elevation.
-  if (ofRole(comps, 'halo-rail').length && hasFrontOpening) {
-    const end = ofRole(comps, 'halo-rail')[0].position.end ?? groundEnd;
-    const z = levels[ofRole(comps, 'halo-rail')[0].position.lift ?? landingLift];
+  // Opening, halo and gate on the FACE of the front elevation, at every lift that has a front gate.
+  const drawnHalo = new Set<number>();
+  for (const h of ofRole(comps, 'halo-rail')) {
+    const lift = h.position.lift ?? landingLift;
+    if (drawnHalo.has(lift) || !frontGateAt(lift)) continue;
+    drawnHalo.add(lift);
+    const end = h.position.end ?? gateEnd(lift);
+    const z = levels[lift];
     const x0 = end === 'left' ? left : right - opening;
     const x1 = end === 'left' ? left + opening : right;
     els.push({ kind: 'polyline', role: 'halo', points: [[x0, Y(z + midOff)], [x0, Y(z + mainOff + 6)], [x1, Y(z + mainOff + 6)], [x1, Y(z + midOff)]] });
     els.push({ kind: 'label', role: 'label', x: (x0 + x1) / 2, y: Y(z + mainOff + 14), text: 'Halo', anchor: 'middle' });
   }
-  if (ofRole(comps, 'ladder-gate').length && hasFrontOpening) {
-    const end = ofRole(comps, 'ladder-gate')[0].position.end ?? groundEnd;
-    const z = levels[ofRole(comps, 'ladder-gate')[0].position.lift ?? landingLift];
+  for (const g0 of ofRole(comps, 'ladder-gate')) {
+    const lift = g0.position.lift ?? landingLift;
+    if (!frontGateAt(lift)) continue;
+    const end = g0.position.end ?? gateEnd(lift);
+    const z = levels[lift];
     const x = end === 'left' ? left + opening : right - opening;
     const swing = end === 'left' ? 10 : -10;
     els.push({ kind: 'line', role: 'gate', x1: x, y1: Y(z), x2: x, y2: Y(z + mainOff) });
@@ -292,13 +306,8 @@ function buildElevation(r: CalcResult, unit: SketchUnit): SketchView {
     drawAngledLadder(els, Y, footX, footZ, top.x, top.z, 6);
   };
 
-  if (stopEndLadder && !hasFrontOpening) {
-    for (const lad of groundLadders) drawGroundOnJob(lad, true);
-    for (const lad of upperLadders) drawUpperOnJob(lad, true);
-  } else if (hasFrontOpening || isInternal || ladders.length) {
-    for (const lad of groundLadders) drawGroundOnJob(lad, false);
-    for (const lad of upperLadders) drawUpperOnJob(lad, false);
-  }
+  for (const lad of groundLadders) drawGroundOnJob(lad, stopEndAt(lad.position.lift ?? landingLift));
+  for (const lad of upperLadders) drawUpperOnJob(lad, stopEndAt(lad.position.lift ?? 2));
 
   // Hatches on the platform at their real end / lift
   for (const h of ofRole(comps, 'ladder-hatch')) {
@@ -316,11 +325,11 @@ function buildElevation(r: CalcResult, unit: SketchUnit): SketchView {
     els.push({ kind: 'label', role: 'tag', x: tagX + 8, y: yMid + 3, text: letter, anchor: 'middle' });
     els.push({ kind: 'label', role: 'tag', x: tagX + 20, y: yMid + 3, text: caption, anchor: 'start' });
   };
-  if (ofRole(comps, 'ladder-gate').length) {
-    const g0 = ofRole(comps, 'ladder-gate')[0];
-    const end = g0.position.end ?? groundEnd;
-    const z = levels[g0.position.lift ?? landingLift];
-    const where = hasFrontOpening ? 'front' : end;
+  for (const g0 of ofRole(comps, 'ladder-gate')) {
+    const lift = g0.position.lift ?? landingLift;
+    const end = g0.position.end ?? gateEnd(lift);
+    const z = levels[lift];
+    const where = frontGateAt(lift) ? 'front' : end;
     tagBox(Y(z + midOff), 'G', `Ladder gate · ${where}`);
   }
   for (const h of ofRole(comps, 'ladder-hatch')) {

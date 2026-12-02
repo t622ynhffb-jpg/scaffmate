@@ -57,8 +57,8 @@ export function validate(input: JobInput): string[] {
     e.push('Maximum bay length must be between 0.6m and 3m.');
   if (input.bayCount !== undefined && (!Number.isInteger(input.bayCount) || input.bayCount < 1 || input.bayCount > 60))
     e.push('Number of bays must be a whole number from 1 to 60.');
-  if (input.hatchPlan?.some((h) => !Number.isInteger(h.lift) || h.lift < 1 || h.lift > input.lifts || (h.end !== 'left' && h.end !== 'right')))
-    e.push('Each lift ladder must be on a lift that exists, at the left or right end.');
+  if (input.hatchPlan?.some((h) => !Number.isInteger(h.lift) || h.lift < 1 || h.lift > input.lifts || (h.end !== 'left' && h.end !== 'right') || (h.access !== undefined && h.access !== 'front' && h.access !== 'stop-end' && h.access !== 'internal')))
+    e.push('Each lift ladder must be on a lift that exists, at the left or right end, coming in from the front, a stop end, or through the lift.');
   if (input.braces?.boarded && !['double-swivel', 'swivel-swivel'].includes(input.braces.boarded))
     e.push('A brace on a boarded lift can only be double/swivel or swivel/swivel.');
   if (input.braces?.unboarded && !['double-double', 'swivel-swivel', 'double-swivel'].includes(input.braces.unboarded))
@@ -382,25 +382,31 @@ export function calculate(input: JobInput, overrides: Partial<Params> = {}): Cal
   const frontEnd: 'left' | 'right' | undefined = ladder === 'front-left' ? 'left' : ladder === 'front-right' ? 'right' : undefined;
   const stopEndAccess: 'left' | 'right' | undefined = ladder === 'stop-end-left' ? 'left' : ladder === 'stop-end-right' ? 'right' : undefined;
   const openingMm = ftToMm(P.ladderOpeningFt);
-  // Hatches: every boarded lift above the landing (and the landing itself for internal access).
+  // Access at each boarded lift. Owner t64: a ladder from the front or a stop end gets a gate; only through the lift gets a hatch.
   const groundEnd: 'left' | 'right' = frontEnd ?? stopEndAccess ?? 'left';
-  const hatchEnd: Record<number, 'left' | 'right'> = {};
-  let hatchLifts: number[];
-  if (ladder === 'none') hatchLifts = [];
-  else if (input.hatchPlan) {
-    // Owner t63: each lift above the landing has its own ladder yes/no and end. Internal access always needs the landing hatch.
-    const planned = input.hatchPlan.filter((h) => boarded.includes(h.lift) && h.lift > landing);
-    hatchLifts = [...(ladder === 'internal' ? [landing] : []), ...planned.map((h) => h.lift)].sort((a, b) => a - b);
-    if (ladder === 'internal') hatchEnd[landing] = groundEnd;
-    for (const h of planned) hatchEnd[h.lift] = h.end;
-  } else {
-    hatchLifts = boarded.filter((l) => l > landing || (ladder === 'internal' && l === landing));
-    hatchLifts.forEach((l, k) => {
-      // Alternate ends lift by lift. The first hatch above a ground ladder is at the far end from it.
+  type LiftAccess = 'front' | 'stop-end' | 'internal';
+  const accessAt: Record<number, { kind: LiftAccess; end: 'left' | 'right' }> = {};
+  if (ladder !== 'none') {
+    if (frontEnd) accessAt[landing] = { kind: 'front', end: frontEnd };
+    else if (stopEndAccess) accessAt[landing] = { kind: 'stop-end', end: stopEndAccess };
+    else if (ladder === 'internal') accessAt[landing] = { kind: 'internal', end: groundEnd };
+    if (input.hatchPlan) {
+      for (const h of input.hatchPlan.filter((p) => boarded.includes(p.lift) && p.lift > landing))
+        accessAt[h.lift] = { kind: h.access ?? 'internal', end: h.end };
+    } else {
+      // Alternate ends as before: when the landing itself is a hatch, it takes the first slot (same end as the ground entry).
+      const upper = boarded.filter((l) => l > landing);
       const startFar = ladder === 'internal' ? groundEnd : groundEnd === 'left' ? 'right' : 'left';
-      hatchEnd[l] = k % 2 === 0 ? startFar : startFar === 'left' ? 'right' : 'left';
-    });
+      upper.forEach((l, k) => {
+        const i = ladder === 'internal' ? k + 1 : k;
+        accessAt[l] = { kind: 'internal', end: i % 2 === 0 ? startFar : startFar === 'left' ? 'right' : 'left' };
+      });
+    }
   }
+  const hatchEnd: Record<number, 'left' | 'right'> = {};
+  for (const [l, a] of Object.entries(accessAt)) hatchEnd[Number(l)] = a.end;
+  const hatchLifts = Object.keys(accessAt).map(Number).filter((l) => accessAt[l].kind === 'internal').sort((a, b) => a - b);
+  const hasAccess = (lift: number) => accessAt[lift] !== undefined;
 
   // ---- Lifts 1..n -----------------------------------------------------------
   const boardSel = selectRun(L, boardStock, { maxOverrunMm: P.maxTubeOverrunMm, preference: 'even' });
@@ -460,9 +466,10 @@ export function calculate(input: JobInput, overrides: Partial<Params> = {}): Cal
       }
       continue;
     }
-    const isLanding = lift === landing && ladder !== 'none';
-    const frontOpening = isLanding && frontEnd !== undefined;
-    const stopEndOpen = isLanding ? stopEndAccess : undefined;
+    const acc = accessAt[lift];
+    const frontOpening = acc?.kind === 'front';
+    const stopEndOpen = acc?.kind === 'stop-end' ? acc.end : undefined;
+    const accessEnd = acc?.end;
 
     // 8. Board-support transoms from the board layout
     const supports: { x: number; seg: number; j: number }[] = [];
@@ -545,12 +552,12 @@ export function calculate(input: JobInput, overrides: Partial<Params> = {}): Cal
         reason: `Lift ${lift}: ladder hatch opening at the ${hEnd} end for the ladder from below.` });
 
     // 10. Toe boards
-    const toeFrom = frontOpening && frontEnd === 'left' ? openingMm : 0;
-    const toeTo = frontOpening && frontEnd === 'right' ? L - openingMm : L;
+    const toeFrom = frontOpening && accessEnd === 'left' ? openingMm : 0;
+    const toeTo = frontOpening && accessEnd === 'right' ? L - openingMm : L;
     const toeSel = selectRun(toeTo - toeFrom, boardStock, { maxOverrunMm: frontOpening ? P.maxOpeningIntrusionMm : P.maxTubeOverrunMm, preference: 'even' });
     // Lay the toe boards in the order that lands the most joints on standards (fewest droppers, H4).
     // With the opening on the right, the run is laid back from the opening edge so any overrun is at the closed end.
-    const toeStart = frontOpening && frontEnd === 'right' ? toeTo - totalMm(toeSel.pieces) : toeFrom;
+    const toeStart = frontOpening && accessEnd === 'right' ? toeTo - totalMm(toeSel.pieces) : toeFrom;
     const toeOrder = (() => {
       const perms = (a: number[]): number[][] => (a.length <= 1 ? [a] : a.flatMap((v, i) => perms([...a.slice(0, i), ...a.slice(i + 1)]).map((p) => [v, ...p])));
       const cands = toeSel.pieces.length <= 5 ? perms(toeSel.pieces) : [toeSel.pieces, [...toeSel.pieces].reverse()];
@@ -590,14 +597,14 @@ export function calculate(input: JobInput, overrides: Partial<Params> = {}): Cal
     }
 
     // 11. Handrails
-    const railFrom = frontOpening && frontEnd === 'left' ? openingMm : 0;
-    const railTo = frontOpening && frontEnd === 'right' ? L - openingMm : L;
+    const railFrom = frontOpening && accessEnd === 'left' ? openingMm : 0;
+    const railTo = frontOpening && accessEnd === 'right' ? L - openingMm : L;
     const rails: Record<'handrail' | 'intermediate-handrail', RunPiece[]> = { handrail: [], 'intermediate-handrail': [] };
     for (const role of ['handrail', 'intermediate-handrail'] as const) {
       const label = `Lift ${lift} outside ${role === 'handrail' ? 'main handrail' : 'intermediate handrail'}`;
       // lay from the closed end so any overrun is at the opening (limited by maxOpeningIntrusionMm)
       const pieces = layRun({ role, ruleId: 'H1-outside-handrails', lift, row: 'outside', fromX: railFrom, toX: railTo,
-        reverse: frontOpening ? frontEnd === 'left' : lift % 2 === 0,
+        reverse: frontOpening ? accessEnd === 'left' : lift % 2 === 0,
         maxOverrunMm: frontOpening ? P.maxOpeningIntrusionMm : P.maxTubeOverrunMm, label, z });
       rails[role] = pieces;
       for (let i = 0; i < nPairs; i++) {
@@ -634,8 +641,8 @@ export function calculate(input: JobInput, overrides: Partial<Params> = {}): Cal
     const outsideRailAt = (x: number) => (['handrail', 'intermediate-handrail'] as const).map((r) => pieceAt(rails[r], x));
     toePieces.forEach((tp, k) => {
       // left end: the run's outer end sits at the end standard; otherwise needs a standard within tol inside the board
-      const leftOuter = k === 0 && !(frontOpening && frontEnd === 'left');
-      const rightOuter = k === toePieces.length - 1 && !(frontOpening && frontEnd === 'right');
+      const leftOuter = k === 0 && !(frontOpening && accessEnd === 'left');
+      const rightOuter = k === toePieces.length - 1 && !(frontOpening && accessEnd === 'right');
       if (k === 0 && !leftOuter && !standardWithin(tp.start, tp.start + tol))
         addDropper(`at the ladder opening edge (${fmtM(tp.start)})`, outsideRailAt(tp.start), [tp.id], { lift, xMm: tp.start, row: 'outside' });
       if (k === toePieces.length - 1 && !rightOuter && !standardWithin(tp.end - tol, tp.end))
@@ -686,7 +693,7 @@ export function calculate(input: JobInput, overrides: Partial<Params> = {}): Cal
     // Ladder top at this landing: halo set out from the ladder position (A9), and behind the ladder
     // 2 inside handrails + a little sole board + a dropper (A10, owner).
     if (frontOpening || stopEndOpen) {
-      const end = groundEnd;
+      const end = accessEnd!;
       const endI = end === 'left' ? 0 : nPairs - 1;
       const haloPos = { lift, end, row: 'outside' as Row };
       const where = frontOpening ? `front, ${end} end` : `${end} stop end`;
@@ -713,7 +720,7 @@ export function calculate(input: JobInput, overrides: Partial<Params> = {}): Cal
         }
         const zh = z + P.handrailAllowanceMm / 2;
         const aTarget = standardAt('outside', endI, zh);
-        const bTarget = frontOpening ? outsideRailAt(frontEnd === 'left' ? railFrom : railTo - 1)[h === 'main' ? 0 : 1] : standardAt('inside', endI, zh);
+        const bTarget = frontOpening ? outsideRailAt(accessEnd === 'left' ? railFrom : railTo - 1)[h === 'main' ? 0 : 1] : standardAt('inside', endI, zh);
         const conns: [string, string, string][] = [
           [haloIds[`${h}-return-a`], aTarget, 'return to the outside end standard'],
           [haloIds[`${h}-return-a`], haloIds[`${h}-front`], 'front to return (corner)'],
@@ -760,18 +767,18 @@ export function calculate(input: JobInput, overrides: Partial<Params> = {}): Cal
       }
       flag({ level: 'warning', ruleId: 'A9-halo', questionId: 'Q1',
         message: `Ladder halo at lift ${lift}, set out for the ladder at the ${where}: 6 tubes (2 × ${front.label} front${frontOpening ? ' parallel to the face' : ' across the stop end'}, 4 × ${ret.label} returns) and 8 doubles${behind}. Please check the halo for this ladder position.` });
-    } else if (isLanding && ladder === 'internal') {
+    } else if (acc?.kind === 'internal') {
       flag({ level: 'info', ruleId: 'A9-halo', message: `Lift ${lift}: through-lift ladder comes up through a hatch, so no halo (hatch only, no extra handrail).` });
     }
   }
 
   // ---- 12. Bracing -------------------------------------------------------------
-  // Owner t63: the brace fittings are chosen. double/swivel = a double at the lower end (to the ledger) and a swivel at the
-  // upper end (to the standard); the count is 1 of each either way round.
+  // Owner t64: double/swivel = a double at the top on the ledger, and a swivel at the bottom on the upright, close to the boards.
+  // The count is still one of each. Sway braces stay swivel/swivel (owner t64).
   const toFittings = (c: string | undefined, dflt: BraceFittings): BraceFittings => {
     if (c === 'double-double') return { lower: 'double', upper: 'double' };
     if (c === 'swivel-swivel') return { lower: 'swivel', upper: 'swivel' };
-    if (c === 'double-swivel') return { lower: 'double', upper: 'swivel' };
+    if (c === 'double-swivel') return { lower: 'swivel', upper: 'double' };
     return dflt;
   };
   const boardedBraceF = toFittings(input.braces?.boarded, P.boardedBraceFittings);
@@ -798,7 +805,7 @@ export function calculate(input: JobInput, overrides: Partial<Params> = {}): Cal
         // a double clamps to the ledger; a swivel clamps to the standard
         const target = e.f === 'double' ? pieceAt(ledgers[e.lvl][e.row], pairX[i]) : standardAt(e.row, i, e.z);
         fit(e.f, [id, target], 'BR2-ledger-brace-fittings',
-          `Ledger brace at pair ${i + 1}, lift ${lift} (${touchesBoarded ? 'boarded' : 'unboarded'} lift): ${e.f} at the ${e.which} end${e.f === 'swivel' ? ', to the standard' : ', right-angle coupler to the ledger'}.`,
+          `Ledger brace at pair ${i + 1}, lift ${lift} (${touchesBoarded ? 'boarded' : 'unboarded'} lift): ${e.f} at the ${e.which} end${e.which === 'upper' && e.f === 'double' ? ', to the ledger' : e.which === 'lower' && e.f === 'swivel' ? ', to the upright, close to the boards' : e.f === 'swivel' ? ', to the standard' : ', right-angle coupler to the ledger'}.`,
           { lift, pair: i + 1, row: e.row, zMm: e.z });
       }
     }
@@ -850,9 +857,10 @@ export function calculate(input: JobInput, overrides: Partial<Params> = {}): Cal
         reason: `Ground to lift ${landing} landing (${fmtM(rise)}): ${fmtM(rise)} ÷ sin ${P.ladderAngleDeg}° + ${fmtM(P.ladderProjectionMm)} projection = ${fmtM(req)} → ${m}m ladder.` });
     if (landing > 1)
       flag({ level: 'info', ruleId: 'A1-landing', message: `Ladder goes straight to lift ${landing}; no gate at the bypassed unboarded lift(s) below.` });
-    if (ladder !== 'internal') {
+    if (accessAt[landing]?.kind !== 'internal') {
       add({ kind: 'equipment', role: 'ladder-gate', position: { lift: landing, end: groundEnd }, ruleId: 'A2-gate',
         reason: `One gate at the ${frontEnd ? 'front' : 'stop-end'} ladder access on lift ${landing}.` });
+      // A8: only the ground ladder gets an 8ft support tube.
       const supId = add({ kind: 'tube', role: 'ladder-support-tube', stockFt: P.ladderSupportTubeFt, lengthMm: ftToMm(P.ladderSupportTubeFt),
         position: { lift: landing, end: groundEnd }, ruleId: 'A7-ladder-support',
         reason: `Ladder-support tube at the ground ladder (taught front-entrance arrangement: ${P.ladderSupportTubeFt}ft).` });
@@ -867,24 +875,34 @@ export function calculate(input: JobInput, overrides: Partial<Params> = {}): Cal
     } else {
       flag({ level: 'info', ruleId: 'A5-internal-access', message: 'Internal access: ground ladder through a hatch in the landing lift; hatches need no extra handrail, no gate or ladder-support tube.' });
     }
-    // ladders between boarded lifts (through the hatches)
+    // Ladders between boarded lifts. Owner t64: front or stop-end = a gate; through the lift = a hatch. No 8ft support tube above the ground ladder (A8).
     for (let k = 1; k < boarded.length; k++) {
       const from = boarded[k - 1];
       const to = boarded[k];
-      if (!hatchLifts.includes(to)) {
-        flag({ level: 'info', ruleId: 'A6-ladders', message: `No ladder up to lift ${to} (as selected): no ladder or hatch there.` });
+      const accTo = accessAt[to];
+      if (!accTo) {
+        flag({ level: 'info', ruleId: 'A6-ladders', message: `No ladder up to lift ${to} (as selected): no ladder, gate or hatch there.` });
         continue;
       }
-      if (input.hatchPlan && from > landing && !hatchLifts.includes(from))
-        flag({ level: 'warning', ruleId: 'A6-ladders', message: `Lift ${to} ladder starts on lift ${from}, which has no ladder up to it. Check how lift ${from} is reached.` });
+      // Owner t66: do not add a ladder automatically. Access may come from the roof onto a higher lift and down, with none from the ground. Warn only, not an error.
+      if (input.hatchPlan && from > landing && !hasAccess(from))
+        flag({ level: 'info', ruleId: 'A6-ladders', message: `No ladder to lift ${from} from below. Check how access is reached (e.g. from roof).` });
       const r = levels[to] - levels[from];
       const { req: rq, m: mm } = ladderStock(r);
       if (mm === undefined) {
         flag({ level: 'unsupported', ruleId: 'A6-ladders', message: `Ladder from lift ${from} to ${to} needs ${fmtM(rq)}: longer than stock ladders.` });
         continue;
       }
-      add({ kind: 'equipment', role: 'ladder', stockM: mm, position: { lift: to, end: hatchEnd[to] }, ruleId: 'A6-ladders',
-        reason: `Lift ${from} to lift ${to} through the hatch (${fmtM(r)} rise ÷ sin ${P.ladderAngleDeg}° + ${fmtM(P.ladderProjectionMm)}) = ${fmtM(rq)} → ${mm}m ladder.` });
+      const how = accTo.kind === 'internal' ? 'through the hatch' : accTo.kind === 'front' ? `to the front gate (${accTo.end} end)` : `to the ${accTo.end} stop-end gate`;
+      add({ kind: 'equipment', role: 'ladder', stockM: mm, position: { lift: to, end: accTo.end }, ruleId: 'A6-ladders',
+        reason: `Lift ${from} to lift ${to} ${how} (${fmtM(r)} rise ÷ sin ${P.ladderAngleDeg}° + ${fmtM(P.ladderProjectionMm)}) = ${fmtM(rq)} → ${mm}m ladder.` });
+      if (accTo.kind !== 'internal') {
+        add({ kind: 'equipment', role: 'ladder-gate', position: { lift: to, end: accTo.end }, ruleId: 'A2-gate',
+          reason: `One gate at the ${accTo.kind === 'front' ? 'front' : 'stop-end'} ladder access on lift ${to}.` });
+        if (accTo.kind === 'stop-end')
+          flag({ level: 'info', ruleId: 'A4-stop-end-access',
+            message: `Stop-end access: on lift ${to} the gate replaces the ${accTo.end} stop-end handrails and toe board; the ladder still gets its halo and the inside handrail behind it.` });
+      }
     }
     flag({ level: 'info', ruleId: 'A6-ladders', message: `Ladder lengths use 75° (1 in 4) and ${fmtM(P.ladderProjectionMm)} above the landing; ladder stock sizes 3–8m. Tie the ladders.` });
     if (ladder !== 'internal' && levels[landing] > P.externalLadderMaxMm + EPS_MM)

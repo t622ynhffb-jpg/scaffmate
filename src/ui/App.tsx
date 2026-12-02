@@ -7,7 +7,7 @@ import { useMemo, useState, type ReactNode } from 'react';
 import { RULE_BY_ID, SOURCES, calculate } from '../engine';
 import type { CalcResult, GearLine, RuleStatus } from '../engine';
 import {
-  EXTRA_ITEMS, RECOMMENDED_LIFT_M, blankForm, fromMm, landingOf, liftLadderOf, mapLinks, mmString, normalizeForm, switchUnit, taughtSetup,
+  EXTRA_ITEMS, RECOMMENDED_LIFT_M, blankForm, fromMm, landingOf, liftAccessValue, liftLadderOf, mapLinks, mmString, normalizeForm, parseLiftAccess, switchUnit, taughtSetup,
   toJobInput, toMm, whatsappUrl, type Drawing, type FormState, type LengthUnit,
 } from './form';
 import { jobShareText } from './share';
@@ -274,6 +274,7 @@ export function App() {
   const [savedAt, setSavedAt] = useState<string>('');
   const [screen, setScreen] = useState<Screen>('setup');
   const [outTab, setOutTab] = useState<OutTab>('loadout');
+  const [showSketches, setShowSketches] = useState(false);
 
   const [storeMsg, setStoreMsg] = useState('');
   const [drawingMsg, setDrawingMsg] = useState('');
@@ -598,16 +599,23 @@ export function App() {
                         </div>
                         {!off && ll.on && (
                           <Field label="Comes up at">
-                            <Segmented label={`Lift ${l} ladder end`} value={ll.end} onChange={(v) => setLiftLadder(l, { end: v })} options={[{ value: 'left', label: 'Left end' }, { value: 'right', label: 'Right end' }]} />
+                            <select aria-label={`Lift ${l} ladder position`} value={liftAccessValue(ll)} onChange={(e) => setLiftLadder(l, parseLiftAccess(e.target.value))}>
+                              <option value="front-left">Front, left end (gate)</option>
+                              <option value="front-right">Front, right end (gate)</option>
+                              <option value="stop-end-left">Left stop end (gate)</option>
+                              <option value="stop-end-right">Right stop end (gate)</option>
+                              <option value="internal-left">Through the lift, left end (hatch)</option>
+                              <option value="internal-right">Through the lift, right end (hatch)</option>
+                            </select>
                           </Field>
                         )}
-                        <span className="pill">{off || !ll.on ? 'no ladder' : 'hatch'}</span>
+                        <span className="pill">{off || !ll.on ? 'no ladder' : (ll.access ?? 'internal') === 'internal' ? 'hatch' : 'gate + halo'}</span>
                       </li>
                     );
                   })}
                 </ul>
               )}
-              <p className="help">The ground ladder lands on the first boarded lift: a gate and halo from the front or a stop end, a hatch if it comes up through the lift. Ladders higher up go through a hatch. Gates and hatches are counted for you.</p>
+              <p className="help">The ground ladder lands on the first boarded lift. From the front or a stop end you get a gate and halo; through the lift you get a hatch. The same applies to ladders higher up. Gates and hatches are counted for you. Only the ground ladder gets a support tube.</p>
             </section>
 
             <section id="braces">
@@ -621,7 +629,7 @@ export function App() {
                   <Segmented label="Boarded lift braces" value={form.bracesBoarded} onChange={(v) => set('bracesBoarded', v)}
                     options={[{ value: 'double-swivel', label: 'Double / swivel' }, { value: 'swivel-swivel', label: 'Swivel / swivel' }]} />
                 </Field>
-                <p className="help">This changes the doubles and swivels on the gear list.</p>
+                <p className="help">On a double/swivel brace, the top end is a double on the ledger and the bottom end is a swivel on the upright, close to the boards. Sway braces stay swivel/swivel. This changes which fittings go where; the count of each is the same either way round on a double/swivel brace.</p>
               </div>
             </section>
 
@@ -665,6 +673,19 @@ export function App() {
               <button className="btn" onClick={() => setForm((f) => taughtSetup(f))}>Fill taught set-up</button>
               <p className="help">Fills any blank: general purpose, 4 + 2 boards, 200mm kicker, 2m lifts, front ladder.</p>
             </section>
+
+            <section id="job-sketches">
+              <SectionHead index="09" title="Scaffold sketches" right={
+                <button type="button" className="btn ghost" aria-expanded={showSketches} onClick={() => setShowSketches((v) => !v)}>
+                  {showSketches ? 'Hide sketches' : 'View sketches'}
+                </button>
+              } />
+              {!input && <p className="help">Fill in the job to see the elevation and plan.</p>}
+              {showSketches && result?.ok && (
+                <Sketches result={result} opts={{ unit: form.lengthUnit, insideGapMm: form.insideGapMm.trim() ? Number(form.insideGapMm) : undefined }} />
+              )}
+              {showSketches && result && !result.ok && <p className="help">Fix the items flagged above to see the sketches.</p>}
+            </section>
           </aside>
 
           <div className="results" aria-label="Gear list output">
@@ -700,11 +721,12 @@ export function App() {
 
                 <nav className="out-tabs no-print">
                   <button className={outTab === 'loadout' ? 'on' : ''} onClick={() => setOutTab('loadout')}>Loadout</button>
-                  <button className={outTab === 'sketches' ? 'on' : ''} onClick={() => setOutTab('sketches')}>Sketches</button>
+                  <button className={outTab === 'sketches' || showSketches ? 'on' : ''} onClick={() => { setOutTab('sketches'); setShowSketches(true); document.getElementById('job-sketches')?.scrollIntoView({ block: 'start' }); }}>Sketches</button>
                   <button className={outTab === 'notes' ? 'on' : ''} onClick={() => setOutTab('notes')}>Notes &amp; rules <span className="count">{notes.length}</span></button>
                 </nav>
                 {outTab === 'loadout' && <Loadout result={result} loading={loading} setLoading={setLoading} />}
-                <div className={outTab === 'sketches' ? 'sketches-panel on-screen' : 'sketches-panel'}>
+                {/* Printed with the job. On screen they sit in the Scaffold sketches section on page 2, with View / Hide. */}
+                <div className="sketches-panel print-only">
                   <Sketches result={result} opts={{ unit: form.lengthUnit, insideGapMm: form.insideGapMm.trim() ? Number(form.insideGapMm) : undefined }} />
                 </div>
                 {outTab === 'notes' && (
