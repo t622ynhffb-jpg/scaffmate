@@ -106,9 +106,12 @@ describe('2D sketches follow the engine', () => {
     expect(engineSketchCounts(r).elevation.ledgerBraces).toBe(engine.length);
     expect(engineSketchCounts(r).plan.ledgerBraces).toBe(engine.length);
 
+    const uniquePairs = [...new Set(engine.map((c) => c.position.pair))].sort((a, b) => (a ?? 0) - (b ?? 0));
     const elevLines = s.elevation.elements.filter((e): e is Extract<typeof e, { kind: 'line' }> =>
       e.role === 'ledger-brace' && e.kind === 'line');
-    expect(elevLines.length).toBe(engine.length);
+    // One vertical marker per braced pair, spanning every lift the engine braces there.
+    expect(elevLines.length).toBe(uniquePairs.length);
+    expect(elevLines.every((e) => Math.abs(e.x1 - e.x2) < 0.01)).toBe(true);
 
     const posts = s.elevation.elements.filter((e): e is Extract<typeof e, { kind: 'line' }> =>
       e.role === 'standard' && e.kind === 'line');
@@ -118,29 +121,37 @@ describe('2D sketches follow the engine', () => {
     const baseY = Math.max(...posts.map((e) => Math.max(e.y1, e.y2)));
     const g = r.geometry!;
     const sx = (postXs[postXs.length - 1] - postXs[0]) / (g.pairX[g.pairX.length - 1] - g.pairX[0]);
+    const MARKER_OFF = 5;
 
-    // One consistent lean (engine is always outside-low to inside-high, not a zig-zag).
-    const lean = Math.sign(elevLines[0].x2 - elevLines[0].x1);
-    expect(lean).not.toBe(0);
-    expect(elevLines.every((e) => Math.sign(e.x2 - e.x1) === lean)).toBe(true);
-
-    for (const b of engine) {
-      const pair = b.position.pair!;
-      const lift = b.position.lift!;
-      const expectX = postXs[pair - 1];
-      const y0 = baseY - g.levelsMm[lift - 1] * sx;
-      const y1 = baseY - g.levelsMm[lift] * sx;
+    for (const pair of uniquePairs) {
+      const atPair = engine.filter((c) => c.position.pair === pair);
+      const z0 = Math.min(...atPair.map((c) => g.levelsMm[(c.position.lift ?? 1) - 1]));
+      const z1 = Math.max(...atPair.map((c) => g.levelsMm[c.position.lift ?? 1]));
+      const expectX = postXs[(pair ?? 1) - 1] + MARKER_OFF;
+      const y0 = baseY - z0 * sx;
+      const y1 = baseY - z1 * sx;
       const hit = elevLines.some((e) => {
-        const midX = (e.x1 + e.x2) / 2;
         const lo = Math.max(e.y1, e.y2);
         const hi = Math.min(e.y1, e.y2);
-        return Math.abs(midX - expectX) < 1 && Math.abs(lo - y0) < 2 && Math.abs(hi - y1) < 2;
+        return Math.abs(e.x1 - expectX) < 1 && Math.abs(lo - y0) < 2 && Math.abs(hi - y1) < 2;
       });
-      expect(hit, `ledger brace at pair ${pair}, lift ${lift}`).toBe(true);
+      expect(hit, `ledger brace marker at pair ${pair}`).toBe(true);
+    }
+
+    // Every engine brace is covered by the marker on its pair.
+    for (const b of engine) {
+      const expectX = postXs[(b.position.pair ?? 1) - 1] + MARKER_OFF;
+      const y0 = baseY - g.levelsMm[(b.position.lift ?? 1) - 1] * sx;
+      const y1 = baseY - g.levelsMm[b.position.lift ?? 1] * sx;
+      const covered = elevLines.some((e) => {
+        const lo = Math.max(e.y1, e.y2);
+        const hi = Math.min(e.y1, e.y2);
+        return Math.abs(e.x1 - expectX) < 1 && lo >= y0 - 2 && hi <= y1 + 2;
+      });
+      expect(covered, `engine brace at pair ${b.position.pair}, lift ${b.position.lift} is on a marker`).toBe(true);
     }
 
     const planLines = s.plan.elements.filter((e) => e.role === 'ledger-brace' && e.kind === 'line');
-    const uniquePairs = new Set(engine.map((c) => c.position.pair)).size;
-    expect(planLines.length).toBe(uniquePairs * 2);
+    expect(planLines.length).toBe(uniquePairs.length * 2);
   });
 });

@@ -254,19 +254,29 @@ function buildElevation(r: CalcResult, unit: SketchUnit): SketchView {
     els.push({ kind: 'line', role: 'sway-brace', x1: xa, y1: Y(levels[lift - 1]), x2: xb, y2: Y(levels[lift]) });
   }
 
-  // Internal ledger braces, end-on at each braced pair: one dashed diagonal per
-  // engine component, lift bottom to lift top, along the standard. The engine
-  // always runs outside (lower) to inside (upper), so the lean is consistent
-  // lift to lift — not a zig-zag.
-  const ledgerOff = 10;
+  // Internal ledger-brace markers, copied from the old Replit side elevation:
+  // a thin dotted yellow vertical 5px to the right of each braced standard,
+  // spanning the lifts that pair is braced on (kicker/base to the top lift
+  // when every lift has a brace). Counts still come from the engine.
+  const MARKER_OFF = 5;
+  const bracesByPair = new Map<number, Component[]>();
   for (const b of ofRole(comps, 'ledger-brace')) {
-    const lift = b.position.lift ?? 1;
     const pair = b.position.pair;
     if (!pair || pair < 1 || pair > pairX.length) continue;
-    const x = pairX[pair - 1];
-    const z0 = levels[lift - 1] ?? 0;
-    const z1 = levels[lift] ?? z0;
-    els.push({ kind: 'line', role: 'ledger-brace', x1: x - ledgerOff, y1: Y(z0), x2: x + ledgerOff, y2: Y(z1) });
+    const list = bracesByPair.get(pair) ?? [];
+    list.push(b);
+    bracesByPair.set(pair, list);
+  }
+  for (const [pair, list] of bracesByPair) {
+    const x = pairX[pair - 1] + MARKER_OFF;
+    let z0 = Infinity;
+    let z1 = -Infinity;
+    for (const b of list) {
+      const lift = b.position.lift ?? 1;
+      z0 = Math.min(z0, levels[lift - 1] ?? 0);
+      z1 = Math.max(z1, levels[lift] ?? 0);
+    }
+    els.push({ kind: 'line', role: 'ledger-brace', x1: x, y1: Y(z0), x2: x, y2: Y(z1) });
   }
 
   const ladders = ofRole(comps, 'ladder');
