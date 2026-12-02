@@ -68,7 +68,7 @@ export const RULES: Rule[] = [
   { id: 'G5-width', title: 'Width between standard rows', status: 'confirmed', spec: '§9; owner answer 1 Dec 2026 (Q10)',
     text: '38in (965mm) between rows for 4 outside boards; each extra board adds a board width (225mm).' },
   { id: 'G6-lift-levels', title: 'Lift levels', status: 'example', spec: '§6',
-    text: 'Kicker at 200mm, lifts at 2m by default (each measured from the level below); every lift height is editable.' },
+    text: 'Kicker lift at 200mm by default (ledgers, transoms and a boxed handrail), optional (owner t80). Lifts at 2m by default, each measured from the level below (from the base when there is no kicker). Every lift height is editable.' },
   { id: 'G7-lift-height-limits', title: 'Lift heights in standard configurations', status: 'guidance', spec: '§6',
     sources: ['nascPoster'],
     text: 'TG20 compliance sheets cover lift heights up to 2.0m, with the base lift up to 2.7m. Taller lifts are flagged as possibly needing a design.' },

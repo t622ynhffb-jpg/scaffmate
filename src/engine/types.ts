@@ -39,9 +39,11 @@ export interface JobInput {
   duty: Duty;
   /** Number of lifts above the kicker. */
   lifts: number;
-  /** Height of each lift in mm (lift 1 measured from the kicker). Missing entries use the default lift height. */
+  /** Height of each lift in mm (lift 1 measured from the kicker, or from the base when there is no kicker). Missing entries use the default lift height. */
   liftHeightsMm?: number[];
   kickerHeightMm?: number;
+  /** Kicker lift at the base (ledgers, transoms and boxed handrail). Default true; saved jobs without the field keep a kicker. */
+  kickerWanted?: boolean;
   /** 1-based lift numbers that are fully boarded working lifts. */
   boardedLifts: number[];
   outsideBoards: number;

@@ -50,7 +50,7 @@ export function validate(input: JobInput): string[] {
     e.push('Choose a ladder position.');
   if (input.liftHeightsMm?.some((h) => h !== undefined && h !== null && (!num(h) || h < 500 || h > 4000)))
     e.push('Each lift height must be between 0.5m and 4m.');
-  if (input.kickerHeightMm !== undefined && (!num(input.kickerHeightMm) || input.kickerHeightMm < 0 || input.kickerHeightMm > 1000))
+  if (input.kickerWanted !== false && input.kickerHeightMm !== undefined && (!num(input.kickerHeightMm) || input.kickerHeightMm < 0 || input.kickerHeightMm > 1000))
     e.push('Kicker height must be between 0 and 1m.');
   if (input.rowSpacingMm !== undefined && (!num(input.rowSpacingMm) || input.rowSpacingMm < 500 || input.rowSpacingMm > 2500))
     e.push('Width between standard rows must be between 0.5m and 2.5m.');
@@ -101,13 +101,14 @@ export function calculate(input: JobInput, overrides: Partial<Params> = {}): Cal
   // Light/very-light 2.4m bays only when the TG20 conditions hold (owner-confirmed, G2b).
   // Public TG20:21 Operational Guide §6.2 (Smart Scaffolder summary): must not be sheeted, but may be debris-netted.
   const cladding = resolveCladding(input);
+  const kickerWanted = input.kickerWanted !== false;
   const bayPlan = planMaxBay({
     duty: input.duty,
     insideBoards: input.insideBoards,
     cladding,
     lifts: input.lifts,
     liftHeightsMm: input.liftHeightsMm,
-    kickerHeightMm: input.kickerHeightMm,
+    kickerHeightMm: kickerWanted ? input.kickerHeightMm : 0,
     maxBayMm: input.maxBayMm,
   });
   const lightReasons = bayPlan.dropReasons;
@@ -121,7 +122,7 @@ export function calculate(input: JobInput, overrides: Partial<Params> = {}): Cal
   const nPairs = pairX.length;
 
   // ---- 4. Lift levels -------------------------------------------------------
-  const kicker = input.kickerHeightMm ?? P.kickerHeightMm;
+  const kicker = kickerWanted ? (input.kickerHeightMm ?? P.kickerHeightMm) : 0;
   const liftHeights = Array.from({ length: input.lifts }, (_, i) => input.liftHeightsMm?.[i] || P.liftHeightMm);
   const levels = [kicker];
   for (const h of liftHeights) levels.push(levels[levels.length - 1] + h);
@@ -357,7 +358,8 @@ export function calculate(input: JobInput, overrides: Partial<Params> = {}): Cal
     }
   };
 
-  // ---- Kicker lift ----------------------------------------------------------
+  // ---- Kicker lift (optional, owner t80). Default on, matching saved jobs. ----
+  if (kickerWanted) {
   layLedgers(0);
   layStructuralTransoms(0);
   if (P.includeBoxedHandrail) {
@@ -381,6 +383,7 @@ export function calculate(input: JobInput, overrides: Partial<Params> = {}): Cal
       message: 'Kicker boxed handrail = the base-lift guardrail (SG4:22 p35), protecting people on the ground: 2 longitudinal + 2 stop-end tubes, a double at each standard.' });
   }
   flag({ level: 'info', ruleId: 'H6-kicker-intermediate', message: 'No intermediate handrail at the kicker: the boxed handrail blocks you, and lift 1\'s guardrails go in first as the advance guardrail, fitted from scaff steps (owner).' });
+  }
   if (input.lifts >= 1 && input.scaffSteps !== false)
     add({ kind: 'equipment', role: 'scaff-steps', position: {}, ruleId: 'H6b-scaff-steps',
       reason: 'Scaff steps ticked: for fitting the advance guardrail from below after the kicker lift (owner). Tick box, no quantity.' });
@@ -812,7 +815,9 @@ export function calculate(input: JobInput, overrides: Partial<Params> = {}): Cal
       ];
       for (const e of ends) {
         // a double clamps to the ledger; a swivel clamps to the standard
-        const target = e.f === 'double' ? pieceAt(ledgers[e.lvl][e.row], pairX[i]) : standardAt(e.row, i, e.z);
+        const target = e.f === 'double' && ledgers[e.lvl]
+          ? pieceAt(ledgers[e.lvl][e.row], pairX[i])
+          : standardAt(e.row, i, e.z);
         fit(e.f, [id, target], 'BR2-ledger-brace-fittings',
           `Ledger brace at pair ${i + 1}, lift ${lift} (${touchesBoarded ? 'boarded' : 'unboarded'} lift): ${e.f} at the ${e.which} end${e.which === 'upper' && e.f === 'double' ? ', to the ledger' : e.which === 'lower' && e.f === 'swivel' ? ', to the upright, close to the boards' : e.f === 'swivel' ? ', to the standard' : ', right-angle coupler to the ledger'}.`,
           { lift, pair: i + 1, row: e.row, zMm: e.z });

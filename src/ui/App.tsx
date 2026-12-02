@@ -582,9 +582,17 @@ export function App() {
 
             <section>
               <SectionHead index="03" title="Lifts" right={g && <span className="mono-note">top {m(g.levelsMm[g.levelsMm.length - 1])}</span>} />
+              <div className="row-between" data-testid="kicker-option">
+                <span className="field-label">Kicker</span>
+                <Switch label="Kicker" checked={form.kickerWanted !== false} onChange={(b) => set('kickerWanted', b)} />
+              </div>
               <div className="grid2">
                 <Field label="Number of lifts"><NumField label="Number of lifts" value={form.lifts} onChange={setLifts} min={0} max={20} /></Field>
-                <Field label="Kicker" hint={u}><DimField label="Kicker height" value={form.kickerMm} scale={1} unit={u} onChange={(v) => set('kickerMm', v)} min={0} stepFt={0.25} stepM={0.05} /></Field>
+                {form.kickerWanted !== false && (
+                  <Field label="Kicker height" hint={u} help="A low lift at the base, 200mm by default.">
+                    <DimField label="Kicker height" value={form.kickerMm} scale={1} unit={u} onChange={(v) => set('kickerMm', v)} min={0} stepFt={0.25} stepM={0.05} />
+                  </Field>
+                )}
               </div>
               <Field label="Lift height" hint={u} help={`Recommended 2m (${fromMm(2000, 'ft')}ft). Change any lift below.`}>
                 <DimField label="Lift height" value={form.liftHeightM} scale={1000} unit={u} onChange={(v) => set('liftHeightM', v)} placeholder={RECOMMENDED_LIFT_M} />
@@ -600,7 +608,7 @@ export function App() {
                         <Switch label={`Lift ${l} boarded`} checked={on}
                           onChange={(b) => set('boardedLifts', b ? [...form.boardedLifts, l].sort((a, c) => a - c) : form.boardedLifts.filter((x) => x !== l))} />
                       </div>
-                      <Field label={l === 1 ? 'Height from kicker' : `Height from lift ${l - 1}`} hint={u}>
+                      <Field label={l === 1 ? (form.kickerWanted !== false ? 'Height from kicker' : 'Height from the base') : `Height from lift ${l - 1}`} hint={u}>
                         <DimField label={`Lift ${l} height`} value={perLift[l - 1] ?? ''} scale={1000} unit={u} placeholder={form.liftHeightM || RECOMMENDED_LIFT_M} onChange={(v) => setLiftHeight(l - 1, v)} />
                       </Field>
                       {g && <p className="mono-note">From ground: {m(g.levelsMm[l])}</p>}

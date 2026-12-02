@@ -99,6 +99,8 @@ export interface FormState {
   bayCount: string;
   lifts: string;
   kickerMm: string;
+  /** Kicker lift at the base. Default true so old saved jobs keep a kicker. */
+  kickerWanted: boolean;
   liftHeightM: string;
   /** Optional per-lift heights in metres, comma separated. */
   liftHeightsM: string;
@@ -254,7 +256,7 @@ export function bayPlanFromForm(f: FormState): FormBayPlan | undefined {
     cladding: f.cladding,
     lifts,
     liftHeightsMm,
-    kickerHeightMm: numOr(f.kickerMm, 200),
+    kickerHeightMm: f.kickerWanted !== false ? numOr(f.kickerMm, 200) : 0,
     maxBayMm: overrideMm,
   });
   const size = formatMaxBay(plan.maxBayMm, f.lengthUnit);
@@ -297,7 +299,7 @@ export const RECOMMENDED_LIFT_M = '2';
 
 export const blankForm = (): FormState => ({
   jobName: '', customer: '', reference: '', address: '', drawing: null, scaffoldType: 'independent', duty: '', lengthMm: '', lengthUnit: 'ft',
-  outsideBoards: '', insideBoards: '', rowSpacingMm: '', maxBayM: '', bayCount: '', lifts: '', kickerMm: '', liftHeightM: RECOMMENDED_LIFT_M, liftHeightsM: '',
+  outsideBoards: '', insideBoards: '', rowSpacingMm: '', maxBayM: '', bayCount: '', lifts: '', kickerMm: '', kickerWanted: true, liftHeightM: RECOMMENDED_LIFT_M, liftHeightsM: '',
   boardedLifts: [], ladder: '', liftLadders: {}, bracesBoarded: 'swivel-swivel', bracesUnboarded: 'double-double', tiesWanted: true, ties: '',
   insideGapMm: '', insideRailMethod: 'stop-ends', cladding: 'none', scaffSteps: true, extras: {}, notes: '',
 });
@@ -332,6 +334,7 @@ export function normalizeForm(raw: unknown): FormState {
     bracesBoarded: f.bracesBoarded === 'double-swivel' ? 'double-swivel' : 'swivel-swivel',
     bracesUnboarded: f.bracesUnboarded === 'swivel-swivel' || f.bracesUnboarded === 'double-swivel' ? f.bracesUnboarded : 'double-double',
     tiesWanted: f.tiesWanted !== false,
+    kickerWanted: f.kickerWanted !== false,
     bayCount: typeof f.bayCount === 'string' ? f.bayCount : '',
     extras,
     scaffSteps: f.scaffSteps !== false,
@@ -414,7 +417,7 @@ export function toJobInput(f: FormState): { input?: JobInput; missing: string[];
   need(f.outsideBoards, 'outside boards');
   need(f.insideBoards, 'inside boards');
   need(f.lifts, 'number of lifts');
-  need(f.kickerMm, 'kicker height');
+  if (f.kickerWanted !== false) need(f.kickerMm, 'kicker height');
   need(f.liftHeightM, 'lift height');
   if (!f.ladder) missing.push('ladder position');
   if (f.boardedLifts.length === 0) missing.push('boarded lifts');
@@ -434,7 +437,8 @@ export function toJobInput(f: FormState): { input?: JobInput; missing: string[];
     duty: f.duty as Duty,
     lifts,
     liftHeightsMm,
-    kickerHeightMm: num(f.kickerMm),
+    kickerHeightMm: f.kickerWanted !== false ? num(f.kickerMm) : 0,
+    kickerWanted: f.kickerWanted !== false,
     boardedLifts: f.boardedLifts.filter((l) => l <= lifts),
     outsideBoards: num(f.outsideBoards),
     insideBoards: num(f.insideBoards),
