@@ -254,7 +254,11 @@ function buildElevation(r: CalcResult, unit: SketchUnit): SketchView {
     els.push({ kind: 'line', role: 'sway-brace', x1: xa, y1: Y(levels[lift - 1]), x2: xb, y2: Y(levels[lift]) });
   }
 
-  // Internal ledger braces: one X on the elevation at each engine position (pair × lift).
+  // Internal ledger braces, end-on at each braced pair: one dashed diagonal per
+  // engine component, lift bottom to lift top, along the standard. The engine
+  // always runs outside (lower) to inside (upper), so the lean is consistent
+  // lift to lift — not a zig-zag.
+  const ledgerOff = 10;
   for (const b of ofRole(comps, 'ledger-brace')) {
     const lift = b.position.lift ?? 1;
     const pair = b.position.pair;
@@ -262,7 +266,7 @@ function buildElevation(r: CalcResult, unit: SketchUnit): SketchView {
     const x = pairX[pair - 1];
     const z0 = levels[lift - 1] ?? 0;
     const z1 = levels[lift] ?? z0;
-    ledgerBraceX(els, x, (Y(z0) + Y(z1)) / 2, 6);
+    els.push({ kind: 'line', role: 'ledger-brace', x1: x - ledgerOff, y1: Y(z0), x2: x + ledgerOff, y2: Y(z1) });
   }
 
   const ladders = ofRole(comps, 'ladder');

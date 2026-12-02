@@ -251,12 +251,7 @@ details.sub[open] > summary, details.mini-card[open] > summary { margin-bottom: 
 .lg-deck { width: 16px; height: 8px; border-top: 2px solid var(--accent); border-bottom: 2px solid var(--accent); }
 .lg-transom { width: 8px; height: 8px; border-radius: 50%; background: var(--ink); }
 .lg-brace { width: 16px; height: 0; border-top: 2px dashed var(--accent); }
-.lg-ledger-brace {
-  width: 12px; height: 12px;
-  background:
-    linear-gradient(45deg, transparent calc(50% - 1px), var(--ink) calc(50% - 1px) calc(50% + 1px), transparent calc(50% + 1px)),
-    linear-gradient(-45deg, transparent calc(50% - 1px), var(--ink) calc(50% - 1px) calc(50% + 1px), transparent calc(50% + 1px));
-}
+.lg-ledger-brace { width: 16px; height: 0; border-top: 2px dashed var(--ink); }
 .lg-ladder { width: 16px; height: 0; border-top: 2px solid var(--primary); }
 .sketch-sheet { margin: 0; display: grid; gap: 8px; }
 .sketch-view-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
@@ -279,7 +274,7 @@ details.sub[open] > summary, details.mini-card[open] > summary { margin-bottom: 
 .sketch-svg .sk-handrail, .sketch-svg .sk-intermediate-handrail, .sketch-svg .sk-inside-rail { stroke-width: 1.8; stroke: var(--muted-fg); }
 .sketch-svg .sk-toe-board { stroke-width: 3; }
 .sketch-svg line.sk-sway-brace { stroke: var(--accent); stroke-width: 2; stroke-dasharray: 2 4; opacity: .9; }
-.sketch-svg line.sk-ledger-brace { stroke: var(--ink); stroke-width: 1.6; fill: none; }
+.sketch-svg line.sk-ledger-brace { stroke: var(--ink); stroke-width: 2; stroke-dasharray: 2 4; fill: none; opacity: .9; }
 .sketch-svg .sk-ground { stroke-width: 2; stroke: var(--muted-fg); }
 .sketch-svg .sk-building { stroke: var(--muted-fg); stroke-dasharray: 8 5; }
 .sketch-svg .sk-stop-end { stroke-width: 1.8; }

@@ -108,35 +108,34 @@ describe('2D sketches follow the engine', () => {
 
     const elevLines = s.elevation.elements.filter((e): e is Extract<typeof e, { kind: 'line' }> =>
       e.role === 'ledger-brace' && e.kind === 'line');
-    expect(elevLines.length).toBe(engine.length * 2);
+    expect(elevLines.length).toBe(engine.length);
 
     const posts = s.elevation.elements.filter((e): e is Extract<typeof e, { kind: 'line' }> =>
       e.role === 'standard' && e.kind === 'line');
     const postXs = [...new Set(posts.map((e) => e.x1))].sort((a, b) => a - b);
     expect(postXs.length).toBe(r.geometry!.pairX.length);
 
-    const mid = (e: { x1: number; y1: number; x2: number; y2: number }) => ({ x: (e.x1 + e.x2) / 2, y: (e.y1 + e.y2) / 2 });
-    const marks = [];
-    for (let i = 0; i < elevLines.length; i += 2) {
-      const a = mid(elevLines[i]);
-      const b = mid(elevLines[i + 1]);
-      expect(Math.abs(a.x - b.x)).toBeLessThan(0.5);
-      expect(Math.abs(a.y - b.y)).toBeLessThan(0.5);
-      marks.push({ x: a.x, y: a.y });
-    }
-    expect(marks).toHaveLength(engine.length);
-
     const baseY = Math.max(...posts.map((e) => Math.max(e.y1, e.y2)));
     const g = r.geometry!;
     const sx = (postXs[postXs.length - 1] - postXs[0]) / (g.pairX[g.pairX.length - 1] - g.pairX[0]);
+
+    // One consistent lean (engine is always outside-low to inside-high, not a zig-zag).
+    const lean = Math.sign(elevLines[0].x2 - elevLines[0].x1);
+    expect(lean).not.toBe(0);
+    expect(elevLines.every((e) => Math.sign(e.x2 - e.x1) === lean)).toBe(true);
 
     for (const b of engine) {
       const pair = b.position.pair!;
       const lift = b.position.lift!;
       const expectX = postXs[pair - 1];
-      const midZ = (g.levelsMm[lift - 1] + g.levelsMm[lift]) / 2;
-      const expectY = baseY - midZ * sx;
-      const hit = marks.some((m) => Math.abs(m.x - expectX) < 1 && Math.abs(m.y - expectY) < 2);
+      const y0 = baseY - g.levelsMm[lift - 1] * sx;
+      const y1 = baseY - g.levelsMm[lift] * sx;
+      const hit = elevLines.some((e) => {
+        const midX = (e.x1 + e.x2) / 2;
+        const lo = Math.max(e.y1, e.y2);
+        const hi = Math.min(e.y1, e.y2);
+        return Math.abs(midX - expectX) < 1 && Math.abs(lo - y0) < 2 && Math.abs(hi - y1) < 2;
+      });
       expect(hit, `ledger brace at pair ${pair}, lift ${lift}`).toBe(true);
     }
 
