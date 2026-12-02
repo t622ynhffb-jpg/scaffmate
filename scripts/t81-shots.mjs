@@ -23,13 +23,13 @@ try {
   await page.getByRole('textbox', { name: 'Number of lifts' }).fill('3');
   await page.getByRole('textbox', { name: 'Kicker height' }).fill('0.66');
   await page.getByLabel('Ladder position', { exact: true }).selectOption('front-left');
-  r.legend = await page.getByTestId('sketch-legend').innerText().catch(() => '');
   await page.getByRole('button', { name: 'View sketches' }).click();
   await page.locator('#job-sketches [data-sketch="elevation"]').waitFor();
-  r.legend = await page.getByTestId('sketch-legend').innerText();
-  r.ledgerLines = await page.locator('#job-sketches line[data-role="ledger-brace"]').count();
-  r.elevLedger = await page.locator('#job-sketches [data-sketch="elevation"] line[data-role="ledger-brace"]').count();
-  r.planLedger = await page.locator('#job-sketches [data-sketch="plan"] line[data-role="ledger-brace"]').count();
+  const sketches = page.locator('#job-sketches');
+  r.legend = await sketches.getByTestId('sketch-legend').innerText();
+  r.ledgerLines = await sketches.locator('line[data-role="ledger-brace"]').count();
+  r.elevLedger = await sketches.locator('[data-sketch="elevation"] line[data-role="ledger-brace"]').count();
+  r.planLedger = await sketches.locator('[data-sketch="plan"] line[data-role="ledger-brace"]').count();
   await page.evaluate(() => {
     for (const sel of ['.masthead', '.workflow', '.disclaimer']) { const n = document.querySelector(sel); if (n) n.style.display = 'none'; }
     document.querySelectorAll('.sketch-frame').forEach((n) => { n.style.overflow = 'visible'; n.style.maxHeight = 'none'; });

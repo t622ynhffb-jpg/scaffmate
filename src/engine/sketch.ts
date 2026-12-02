@@ -99,9 +99,9 @@ function dim(els: SketchEl[], x1: number, y1: number, x2: number, y2: number, te
 const LADDER_RAD = (P.ladderAngleDeg * Math.PI) / 180; // 75° ≈ 1 out : 4 up
 
 /** A small X mark, used for a ledger brace (one component = two lines). */
-function ledgerBraceX(els: SketchEl[], cx: number, cy: number, size: number) {
-  els.push({ kind: 'line', role: 'ledger-brace', x1: cx - size, y1: cy - size, x2: cx + size, y2: cy + size });
-  els.push({ kind: 'line', role: 'ledger-brace', x1: cx + size, y1: cy - size, x2: cx - size, y2: cy + size });
+function ledgerBraceX(els: SketchEl[], cx: number, cy: number, sizeX: number, sizeY = sizeX) {
+  els.push({ kind: 'line', role: 'ledger-brace', x1: cx - sizeX, y1: cy - sizeY, x2: cx + sizeX, y2: cy + sizeY });
+  els.push({ kind: 'line', role: 'ledger-brace', x1: cx + sizeX, y1: cy - sizeY, x2: cx - sizeX, y2: cy + sizeY });
 }
 
 
@@ -487,8 +487,8 @@ function buildPlan(r: CalcResult, unit: SketchUnit, insideGapMm?: number): Sketc
     if (!pair) continue;
     const x = pairX[pair - 1];
     if (x === undefined) continue;
-    const half = Math.max(6, Math.abs(yOutsideStd - yInsideStd) / 2);
-    ledgerBraceX(els, x, (yOutsideStd + yInsideStd) / 2, half);
+    const halfY = Math.max(6, Math.abs(yOutsideStd - yInsideStd) / 2);
+    ledgerBraceX(els, x, (yOutsideStd + yInsideStd) / 2, 6, halfY);
   }
 
   const hasFrontOpening = comps.some((c) => c.role === 'ladder-gate') && comps.some((c) => c.role === 'halo-rail' && /front/.test(c.position.note ?? ''));
