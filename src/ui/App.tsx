@@ -7,7 +7,7 @@ import { useMemo, useState, type ReactNode } from 'react';
 import { RULE_BY_ID, SOURCES, calculate } from '../engine';
 import type { CalcResult, GearLine, RuleStatus } from '../engine';
 import {
-  EXTRA_ITEMS, INSIDE_GAP_LIMIT_HELP, NOT_CALCULATED_NOTE, RECOMMENDED_LIFT_M, SCAFFOLD_TYPES, blankForm, fromGapMm, fromMm, gapOverLimit, gapUnit, landingOf, liftAccessValue, liftLadderOf, mapLinks, mmString, normalizeForm, parseLiftAccess, scaffoldTypeLabel, switchUnit, taughtSetup,
+  CLADDING_OPTIONS, EXTRA_ITEMS, INSIDE_GAP_LIMIT_HELP, NOT_CALCULATED_NOTE, RECOMMENDED_LIFT_M, SCAFFOLD_TYPES, blankForm, claddingLabel, fromGapMm, fromMm, gapOverLimit, gapUnit, landingOf, liftAccessValue, liftLadderOf, mapLinks, mmString, normalizeForm, parseLiftAccess, scaffoldTypeLabel, switchUnit, taughtSetup,
   toGapMm, toJobInput, toMm, typeIsCalculated, whatsappUrl, type Drawing, type FormState, type GapUnit, type LengthUnit, type ScaffoldType,
 } from './form';
 import { jobShareText } from './share';
@@ -264,7 +264,7 @@ function TubeGrid({ result, loading }: { result: CalcResult; loading: boolean })
 function toCsv(form: FormState, result: CalcResult | undefined, loading: boolean) {
   const esc = (v: string | number) => `"${String(v).replace(/"/g, '""')}"`;
   const rows: (string | number)[][] = [
-    ['Scaffmate gear list'], ['Job', form.jobName], ['Scaffold type', scaffoldTypeLabel(form.scaffoldType)],
+    ['Scaffmate gear list'], ['Job', form.jobName], ['Scaffold type', scaffoldTypeLabel(form.scaffoldType)], ['Cladding', claddingLabel(form.cladding)],
     ['Reference', form.reference ?? ''], ['Customer', form.customer], ['Address', form.address],
     [DISCLAIMER],
   ];
@@ -522,7 +522,7 @@ export function App() {
                   <p className="not-calculated" role="status" data-testid="not-calculated">{NOT_CALCULATED_NOTE}</p>
                 )}
                 <Field label="Load duty"
-                  help={form.duty === 'light' || form.duty === 'very-light' ? '2.4m bays only with no more than one inside board, up to 10m, not sheeted; otherwise 2.0m (your rule).' : form.duty === 'heavy' ? '1.8m bays, board transoms no more than 0.9m apart.' : form.duty === 'general' ? '2.0m bays.' : 'Choose the duty: it sets the longest bay.'}>
+                  help={form.duty === 'light' || form.duty === 'very-light' ? '2.4m bays only with no more than one inside board, up to 10m, and no sheeting or tins (debris netting is allowed); otherwise 2.0m.' : form.duty === 'heavy' ? '1.8m bays, board transoms no more than 0.9m apart.' : form.duty === 'general' ? '2.0m bays.' : 'Choose the duty: it sets the longest bay.'}>
                   <select aria-label="Duty" value={form.duty} onChange={(e) => set('duty', e.target.value as FormState['duty'])}>
                     <option value="">Choose…</option>
                     <option value="very-light">Very light duty</option>
@@ -564,10 +564,18 @@ export function App() {
                       options={[{ value: 'stop-ends', label: 'Off stop ends' }, { value: 'base-out', label: 'Based out' }, { value: 'none', label: 'None' }]} />
                   </Field>
                 )}
-                <div className="row-between">
-                  <span className="field-label">Sheeted</span>
-                  <Switch label="Sheeted" checked={!!form.sheeted} onChange={(b) => set('sheeted', b)} />
-                </div>
+                <Field label="Cladding" help={
+                  form.cladding === 'netting' ? 'Debris netting is allowed with 2.4m bays if the other conditions are met. No netting is added to the gear list.'
+                  : form.cladding === 'sheeting' ? 'Sheeting (monoflex, or low-permeability netting) drops light and very light duty bays to 2.0m. No sheeting is added to the gear list.'
+                  : form.cladding === 'tins' ? 'Tin or corrugated sheets are not listed in the public TG20 cladding types for this bay rule. Bays drop to 2.0m, the same as sheeting, until confirmed. No tins are added to the gear list.'
+                  : 'Light and very light duty: 2.4m bays only with no more than one inside board, top lift up to 10m, and no sheeting or tins. Debris netting is allowed. Otherwise 2.0m.'
+                }>
+                  <div data-testid="cladding-field">
+                    <select aria-label="Cladding" value={form.cladding} onChange={(e) => set('cladding', e.target.value as typeof CLADDING_OPTIONS[number]['value'])}>
+                      {CLADDING_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+                    </select>
+                  </div>
+                </Field>
               </div>
             </section>
 

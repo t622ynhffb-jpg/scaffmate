@@ -1,5 +1,5 @@
 import type { CalcResult } from '../engine';
-import { fromMm, mapLinks, NOT_CALCULATED_NOTE, scaffoldTypeLabel, typeIsCalculated, type FormState } from './form';
+import { claddingLabel, fromMm, mapLinks, NOT_CALCULATED_NOTE, scaffoldTypeLabel, typeIsCalculated, type FormState } from './form';
 
 const DUTY: Record<string, string> = { 'very-light': 'Very light duty', light: 'Light duty', general: 'General purpose', heavy: 'Heavy duty' };
 
@@ -19,6 +19,7 @@ export function jobShareText(form: FormState, result: CalcResult | undefined, lo
   }
   const bits: string[] = [];
   if (form.duty) bits.push(DUTY[form.duty]);
+  if (form.cladding && form.cladding !== 'none') bits.push(`Cladding: ${claddingLabel(form.cladding)}`);
   if (form.lengthMm) bits.push(`${fromMm(form.lengthMm, u)}${u} long`);
   if (form.lifts) bits.push(`${form.lifts} lift${form.lifts === '1' ? '' : 's'}`);
   if (form.outsideBoards || form.insideBoards) bits.push(`${form.outsideBoards || '?'} + ${form.insideBoards || '?'} boards`);

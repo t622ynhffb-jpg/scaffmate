@@ -13,7 +13,7 @@
  */
 import { type BraceFittings, DEFAULTS, RULE_BY_ID, type Params } from './rulebook';
 import { EPS_MM, ftToMm, selectRun, shortestStock, totalMm } from './stock';
-import type { CalcResult, Component, ComponentRole, Flag, Geometry, JobInput, Position } from './types';
+import { claddingCountsAsSheeted, resolveCladding, type CalcResult, type Component, type ComponentRole, type Flag, type Geometry, type JobInput, type Position } from './types';
 import { buildGearList } from './gearlist';
 
 const fmtM = (mm: number) => `${(mm / 1000).toFixed(2)}m`;
@@ -98,6 +98,8 @@ export function calculate(input: JobInput, overrides: Partial<Params> = {}): Cal
   const span = L - 2 * P.standardSetInMm;
   // ---- 3. Bays and standard positions -------------------------------------
   // Light/very-light 2.4m bays only when the TG20 conditions hold (owner-confirmed, G2b).
+  // Public TG20:21 Operational Guide §6.2 (Smart Scaffolder summary): must not be sheeted, but may be debris-netted.
+  const cladding = resolveCladding(input);
   const kickerEarly = input.kickerHeightMm ?? P.kickerHeightMm;
   const topLevelEarly = kickerEarly + Array.from({ length: input.lifts }, (_, i) => input.liftHeightsMm?.[i] || P.liftHeightMm).reduce((a, b) => a + b, 0);
   const lightReasons: string[] = [];
@@ -105,7 +107,9 @@ export function calculate(input: JobInput, overrides: Partial<Params> = {}): Cal
     const g = P.lightBayGuidance;
     if (input.insideBoards > g.maxInsideBoards) lightReasons.push(`${input.insideBoards} inside boards (more than ${g.maxInsideBoards})`);
     if (topLevelEarly > g.maxTopLiftMm + EPS_MM) lightReasons.push(`top lift at ${fmtM(topLevelEarly)} (over ${fmtM(g.maxTopLiftMm)})`);
-    if (input.sheeted) lightReasons.push('sheeted');
+    if (claddingCountsAsSheeted(cladding)) {
+      lightReasons.push(cladding === 'tins' ? 'tins (treated as sheeting until confirmed)' : 'sheeting');
+    }
   }
   const dutyBay = lightReasons.length ? Math.min(P.maxBayMm[input.duty], P.lightBayGuidance.fallbackMm) : P.maxBayMm[input.duty];
   const maxBay = input.maxBayMm ?? dutyBay;
@@ -169,8 +173,13 @@ export function calculate(input: JobInput, overrides: Partial<Params> = {}): Cal
         message: `${input.duty === 'light' ? 'Light' : 'Very light'} duty with ${lightReasons.join(' and ')}: bays drop from 2.4m to ${fmtM(dutyBay)} (owner-confirmed TG20 conditions).` });
     else
       flag({ level: 'info', ruleId: 'G2b-light-bay-conditions',
-        message: '2.4m bays: no more than one inside board, top lift up to 10m, not sheeted. Tick "Sheeted" if it will be.' });
+        message: cladding === 'netting'
+          ? '2.4m bays: no more than one inside board, top lift up to 10m, not sheeted. Debris netting is allowed.'
+          : '2.4m bays: no more than one inside board, top lift up to 10m, not sheeted (debris netting is allowed).' });
   }
+  if (cladding === 'tins')
+    flag({ level: 'info', ruleId: 'G2b-light-bay-conditions',
+      message: 'Tin or corrugated sheets are not listed as a TG20 cladding type for the 2.4m bay rule. Light and very light duty bays drop to 2.0m, the same as sheeting, until confirmed. No tins are added to the gear list.' });
   if (input.duty === 'heavy')
     flag({ level: 'info', ruleId: 'B1-board-support',
       message: 'Heavy duty: board-support transoms at no more than 0.9m (guidance for 38mm boards at load class 4).' });

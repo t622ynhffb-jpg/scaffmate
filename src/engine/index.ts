@@ -5,4 +5,5 @@ export type { SketchCounts, SketchEl, SketchOpts, SketchView, Sketches, SketchUn
 export { RULES, RULE_BY_ID, DEFAULTS, SOURCES } from './rulebook';
 export type { Rule, Params } from './rulebook';
 export * from './stock';
+export { resolveCladding, claddingCountsAsSheeted } from './types';
 export type * from './types';

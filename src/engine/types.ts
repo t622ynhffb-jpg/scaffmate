@@ -6,6 +6,22 @@
 
 export type Duty = 'very-light' | 'light' | 'general' | 'heavy';
 
+/** Facade cladding for the 2.4m light-duty bay rule. */
+export type Cladding = 'none' | 'netting' | 'sheeting' | 'tins';
+
+/** Resolve cladding, migrating the old sheeted flag (true → sheeting). */
+export function resolveCladding(input: { cladding?: Cladding; sheeted?: boolean }): Cladding {
+  const c = input.cladding;
+  if (c === 'none' || c === 'netting' || c === 'sheeting' || c === 'tins') return c;
+  return input.sheeted ? 'sheeting' : 'none';
+}
+
+/** True when cladding counts as "sheeted" for the 2.4m bay rule. Debris netting does not. */
+export function claddingCountsAsSheeted(c: Cladding): boolean {
+  return c === 'sheeting' || c === 'tins';
+}
+
+
 export type LadderPosition =
   | 'front-left'
   | 'front-right'
@@ -39,7 +55,13 @@ export interface JobInput {
   insideGapMm?: number;
   /** Inside guardrail method when the gap is over 225mm: off each stop end (default), based out on the inside standards, or none. */
   insideRailMethod?: 'stop-ends' | 'base-out' | 'none';
-  /** Scaffold sheeted (2.4m light-duty bays need it unsheeted). */
+  /**
+   * Facade cladding. Public TG20:21 summaries use unclad, high-permeability debris netting,
+   * and sheeting (or low-permeability netting). Tins are not listed; they are treated as sheeting
+   * for the 2.4m bay rule until confirmed.
+   */
+  cladding?: Cladding;
+  /** @deprecated Old jobs and tests: true means sheeting. Ignored when cladding is set. */
   sheeted?: boolean;
   /** Take scaff steps for fitting the advance guardrail (owner: a tick box, no number). Default true. */
   scaffSteps?: boolean;

@@ -1,7 +1,18 @@
-import type { BoardedBraceChoice, Duty, JobInput, LadderPosition, LiftAccess, UnboardedBraceChoice } from '../engine';
+import { resolveCladding, type BoardedBraceChoice, type Cladding, type Duty, type JobInput, type LadderPosition, type LiftAccess, type UnboardedBraceChoice } from '../engine';
 
 
 export type LengthUnit = 'ft' | 'm';
+
+export const CLADDING_OPTIONS = [
+  { value: 'none', label: 'None' },
+  { value: 'netting', label: 'Debris netting' },
+  { value: 'sheeting', label: 'Sheeting (monoflex)' },
+  { value: 'tins', label: 'Tins' },
+] as const;
+
+export const claddingLabel = (c: Cladding | undefined): string =>
+  CLADDING_OPTIONS.find((o) => o.value === c)?.label ?? 'None';
+
 
 /** The six types from the owner's old app. Only Independent is calculated in this engine. */
 export const SCAFFOLD_TYPES = [
@@ -103,7 +114,7 @@ export interface FormState {
   ties: string;
   insideGapMm: string;
   insideRailMethod: 'stop-ends' | 'base-out' | 'none';
-  sheeted: boolean;
+  cladding: Cladding;
   scaffSteps: boolean;
   /** Ticked additional equipment. Old saved jobs may still hold quantity strings; use extraTicked / normalizeForm. */
   extras: Record<string, boolean>;
@@ -217,14 +228,14 @@ export const blankForm = (): FormState => ({
   jobName: '', customer: '', reference: '', address: '', drawing: null, scaffoldType: 'independent', duty: '', lengthMm: '', lengthUnit: 'ft',
   outsideBoards: '', insideBoards: '', rowSpacingMm: '', maxBayM: '', bayCount: '', lifts: '', kickerMm: '', liftHeightM: RECOMMENDED_LIFT_M, liftHeightsM: '',
   boardedLifts: [], ladder: '', liftLadders: {}, bracesBoarded: 'swivel-swivel', bracesUnboarded: 'double-double', tiesWanted: true, ties: '',
-  insideGapMm: '', insideRailMethod: 'stop-ends', sheeted: false, scaffSteps: true, extras: {}, notes: '',
+  insideGapMm: '', insideRailMethod: 'stop-ends', cladding: 'none', scaffSteps: true, extras: {}, notes: '',
 });
 
 /** Load a form from localStorage, including jobs saved before the two-page layout (length typed in ft or m, ties as a number, extras as quantities). */
 export function normalizeForm(raw: unknown): FormState {
   const base = blankForm();
   if (!raw || typeof raw !== 'object') return base;
-  const f = raw as Partial<FormState> & { extras?: Record<string, unknown>; length?: string };
+  const f = raw as Partial<FormState> & { extras?: Record<string, unknown>; length?: string; sheeted?: unknown };
   const extras: Record<string, boolean> = {};
   for (const [name, v] of Object.entries(f.extras ?? {})) {
     if (name === 'Scaff steps') continue;
@@ -234,8 +245,9 @@ export function normalizeForm(raw: unknown): FormState {
   const unit: LengthUnit = f.lengthUnit === 'm' ? 'm' : 'ft';
   let lengthMm = typeof f.lengthMm === 'string' ? f.lengthMm : '';
   if (!lengthMm && typeof f.length === 'string' && f.length.trim() !== '') lengthMm = mmString(toMm(f.length, unit));
-  const { length: _old, ...rest } = f;
+  const { length: _old, sheeted: _oldSheeted, ...rest } = f as typeof f & { sheeted?: unknown };
   void _old;
+  void _oldSheeted;
   return {
     ...base,
     ...rest,
@@ -253,6 +265,7 @@ export function normalizeForm(raw: unknown): FormState {
     extras,
     scaffSteps: f.scaffSteps !== false,
     insideRailMethod: method === 'base-out' || method === 'none' ? method : 'stop-ends',
+    cladding: resolveCladding({ cladding: f.cladding, sheeted: f.sheeted === true || f.sheeted === 'true' }),
   };
 }
 
@@ -364,7 +377,7 @@ export function toJobInput(f: FormState): { input?: JobInput; missing: string[];
     ties: f.tiesWanted !== false && f.ties.trim() ? num(f.ties) : undefined,
     insideGapMm: f.insideGapMm?.trim() ? num(f.insideGapMm) : undefined,
     insideRailMethod: f.insideRailMethod ?? 'stop-ends',
-    sheeted: !!f.sheeted,
+    cladding: f.cladding,
     scaffSteps: f.scaffSteps !== false,
     extras: EXTRA_ITEMS.filter((name) => extraTicked(f.extras[name])).map((name) => ({ name, qty: 1 })),
   };

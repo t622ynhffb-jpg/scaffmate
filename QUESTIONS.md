@@ -41,6 +41,8 @@ Behind the ladder is now confirmed:
 
 **Q6. Gap from the structure: 2225mm or 225mm?** Answered: 225mm (if the gap to the building is more than 225mm, an inside guardrail is needed). Built in.
 
+**Q7. Tins / corrugated sheets as cladding?** Open. Public TG20:21 material lists unclad, brick guards, high-permeability debris netting, and sheeting (or low-permeability netting). It does not mention tin or corrugated sheets as a cladding type for the 2.4m light-duty bay rule. Until you confirm, tins are treated as sheeting: light and very light duty bays drop to 2.0m, and no tins are added to the gear list. Is that right, or should tins be handled differently?
+
 ## Lower priority
 - **Ladder sizes:** 3, 4, 5, 6, 7 and 8m. Anything else?
 - **Boards:** still 3, 5, 6, 8, 10 and 13ft (your "3/4/5/6/8/10/13/16/21" was taken as tubes). Do you use 4ft boards?
