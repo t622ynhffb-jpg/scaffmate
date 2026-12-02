@@ -75,7 +75,7 @@ describe('2.4m light-duty bay rule by cladding (TG20:21 Operational Guide §6.2)
     expect(net.flags.some((f) => /debris netting is allowed/i.test(f.message))).toBe(true);
     expect(net.geometry!.maxBayMm).toBe(2400);
     const tins = run({ cladding: 'tins' });
-    expect(tins.flags.some((f) => /tins \(treated as sheeting until confirmed\)/.test(f.message))).toBe(true);
+    expect(tins.flags.some((f) => /tins/.test(f.message) && /drop/.test(f.message))).toBe(true);
     expect(tins.flags.some((f) => /not listed as a TG20 cladding type/i.test(f.message))).toBe(true);
   });
 

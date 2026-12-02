@@ -11,9 +11,10 @@
  * that produced it. Fittings are Components that record the ids they connect, so the
  * fitting count is a count of actual connections. The gear list is a pure count of components.
  */
+import { planMaxBay } from './bays';
 import { type BraceFittings, DEFAULTS, RULE_BY_ID, type Params } from './rulebook';
 import { EPS_MM, ftToMm, selectRun, shortestStock, totalMm } from './stock';
-import { claddingCountsAsSheeted, resolveCladding, type CalcResult, type Component, type ComponentRole, type Flag, type Geometry, type JobInput, type Position } from './types';
+import { resolveCladding, type CalcResult, type Component, type ComponentRole, type Flag, type Geometry, type JobInput, type Position } from './types';
 import { buildGearList } from './gearlist';
 
 const fmtM = (mm: number) => `${(mm / 1000).toFixed(2)}m`;
@@ -100,19 +101,18 @@ export function calculate(input: JobInput, overrides: Partial<Params> = {}): Cal
   // Light/very-light 2.4m bays only when the TG20 conditions hold (owner-confirmed, G2b).
   // Public TG20:21 Operational Guide §6.2 (Smart Scaffolder summary): must not be sheeted, but may be debris-netted.
   const cladding = resolveCladding(input);
-  const kickerEarly = input.kickerHeightMm ?? P.kickerHeightMm;
-  const topLevelEarly = kickerEarly + Array.from({ length: input.lifts }, (_, i) => input.liftHeightsMm?.[i] || P.liftHeightMm).reduce((a, b) => a + b, 0);
-  const lightReasons: string[] = [];
-  if (input.duty === 'light' || input.duty === 'very-light') {
-    const g = P.lightBayGuidance;
-    if (input.insideBoards > g.maxInsideBoards) lightReasons.push(`${input.insideBoards} inside boards (more than ${g.maxInsideBoards})`);
-    if (topLevelEarly > g.maxTopLiftMm + EPS_MM) lightReasons.push(`top lift at ${fmtM(topLevelEarly)} (over ${fmtM(g.maxTopLiftMm)})`);
-    if (claddingCountsAsSheeted(cladding)) {
-      lightReasons.push(cladding === 'tins' ? 'tins (treated as sheeting until confirmed)' : 'sheeting');
-    }
-  }
-  const dutyBay = lightReasons.length ? Math.min(P.maxBayMm[input.duty], P.lightBayGuidance.fallbackMm) : P.maxBayMm[input.duty];
-  const maxBay = input.maxBayMm ?? dutyBay;
+  const bayPlan = planMaxBay({
+    duty: input.duty,
+    insideBoards: input.insideBoards,
+    cladding,
+    lifts: input.lifts,
+    liftHeightsMm: input.liftHeightsMm,
+    kickerHeightMm: input.kickerHeightMm,
+    maxBayMm: input.maxBayMm,
+  });
+  const lightReasons = bayPlan.dropReasons;
+  const dutyBay = bayPlan.automaticMaxBayMm;
+  const maxBay = bayPlan.maxBayMm;
   // Equal bays (owner: "just equal the bays out", G3).
   const nBays = input.bayCount ?? Math.max(1, Math.ceil((span - EPS_MM) / maxBay));
   const bays: number[] = Array.from({ length: nBays }, () => span / nBays);

@@ -1,4 +1,4 @@
-import { resolveCladding, type BoardedBraceChoice, type Cladding, type Duty, type JobInput, type LadderPosition, type LiftAccess, type UnboardedBraceChoice } from '../engine';
+import { equalBays, planMaxBay, resolveCladding, type BoardedBraceChoice, type Cladding, type Duty, type JobInput, type LadderPosition, type LiftAccess, type UnboardedBraceChoice } from '../engine';
 
 
 export type LengthUnit = 'ft' | 'm';
@@ -201,6 +201,77 @@ export const mmString = (mm: number) => (Number.isFinite(mm) ? String(Math.round
 
 /** Switching unit only changes the display unit. All held lengths stay exactly as they are. */
 export const switchUnit = (f: FormState, unit: LengthUnit): FormState => ({ ...f, lengthUnit: unit });
+
+/** Describe a duty without stating a bay size (bay size belongs under Bays, from all the earlier options). */
+export const DUTY_HELP: Record<Duty | '', string> = {
+  '': 'Choose the duty for the work on the scaffold.',
+  'very-light': 'Inspection and very light work.',
+  light: 'Plastering, painting and similar light work.',
+  general: 'Brickwork, blockwork and similar general work.',
+  heavy: 'Heavy masonry, concrete or similar heavy work.',
+};
+
+/** Show a max bay in both units, leading with the job unit. 2000mm is 2.0m (6ft 7in). */
+export function formatMaxBay(mm: number, unit: LengthUnit): string {
+  const metres = `${(Math.round(mm) / 1000).toFixed(1)}m`;
+  const totalIn = Math.round(mm / 25.4);
+  const ft = Math.floor(totalIn / 12);
+  const inches = totalIn % 12;
+  const imperial = inches === 0 ? `${ft}ft` : `${ft}ft ${inches}in`;
+  return unit === 'ft' ? `${imperial} (${metres})` : `${metres} (${imperial})`;
+}
+
+export interface FormBayPlan {
+  automaticMaxBayMm: number;
+  maxBayMm: number;
+  reason: string;
+  count?: number;
+  eachMm?: number;
+  overridden: boolean;
+}
+
+/**
+ * Live bay plan from the fields already filled: duty, inside boards, cladding and lift heights.
+ * Length is only needed for the bay count. Ladder and the rest of the gear-list inputs are not required.
+ */
+export function bayPlanFromForm(f: FormState): FormBayPlan | undefined {
+  if (!f.duty) return undefined;
+  const numOr = (v: string, fallback: number) => {
+    const n = Number(v);
+    return v.trim() !== '' && Number.isFinite(n) ? n : fallback;
+  };
+  const lifts = numOr(f.lifts, 0);
+  const per = f.liftHeightsM.split(',').map((s) => s.trim());
+  const defaultLiftM = numOr(f.liftHeightM, 2);
+  const liftHeightsMm = Array.from({ length: lifts }, (_, i) => {
+    const v = per[i] !== undefined && per[i] !== '' ? Number(per[i]) : defaultLiftM;
+    return Math.round(v * 1000);
+  });
+  const overrideMm = f.maxBayM.trim() !== '' && Number.isFinite(Number(f.maxBayM)) ? Math.round(Number(f.maxBayM) * 1000) : undefined;
+  const plan = planMaxBay({
+    duty: f.duty,
+    insideBoards: numOr(f.insideBoards, 0),
+    cladding: f.cladding,
+    lifts,
+    liftHeightsMm,
+    kickerHeightMm: numOr(f.kickerMm, 200),
+    maxBayMm: overrideMm,
+  });
+  const size = formatMaxBay(plan.maxBayMm, f.lengthUnit);
+  const autoSize = formatMaxBay(plan.automaticMaxBayMm, f.lengthUnit);
+  const reason = overrideMm !== undefined
+    ? `${size} max bay: set by hand. Automatic would be ${autoSize}: ${plan.reasonClause}.`
+    : `${size} max bay: ${plan.reasonClause}.`;
+  const out: FormBayPlan = { automaticMaxBayMm: plan.automaticMaxBayMm, maxBayMm: plan.maxBayMm, reason, overridden: overrideMm !== undefined };
+  if (f.lengthMm.trim() !== '' && Number.isFinite(Number(f.lengthMm))) {
+    const hand = f.bayCount.trim() !== '' && Number.isFinite(Number(f.bayCount)) && Number(f.bayCount) >= 1 ? Number(f.bayCount) : undefined;
+    const bays = equalBays(Number(f.lengthMm), plan.maxBayMm, hand);
+    out.count = bays.count;
+    out.eachMm = bays.eachMm;
+  }
+  return out;
+}
+
 
 /* ---- extras ---- */
 /** True if a saved extra value means "take this" (any number > 0, or an explicit yes/true). */

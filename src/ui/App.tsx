@@ -7,7 +7,7 @@ import { useMemo, useState, type ReactNode } from 'react';
 import { RULE_BY_ID, SOURCES, calculate } from '../engine';
 import type { CalcResult, GearLine, RuleStatus } from '../engine';
 import {
-  CLADDING_OPTIONS, EXTRA_ITEMS, INSIDE_GAP_LIMIT_HELP, NOT_CALCULATED_NOTE, RECOMMENDED_LIFT_M, SCAFFOLD_TYPES, blankForm, claddingLabel, fromGapMm, fromMm, gapOverLimit, gapUnit, landingOf, liftAccessValue, liftLadderOf, mapLinks, mmString, normalizeForm, parseLiftAccess, scaffoldTypeLabel, switchUnit, taughtSetup,
+  CLADDING_OPTIONS, DUTY_HELP, EXTRA_ITEMS, INSIDE_GAP_LIMIT_HELP, NOT_CALCULATED_NOTE, RECOMMENDED_LIFT_M, SCAFFOLD_TYPES, bayPlanFromForm, blankForm, claddingLabel, fromGapMm, fromMm, gapOverLimit, gapUnit, landingOf, liftAccessValue, liftLadderOf, mapLinks, mmString, normalizeForm, parseLiftAccess, scaffoldTypeLabel, switchUnit, taughtSetup,
   toGapMm, toJobInput, toMm, typeIsCalculated, whatsappUrl, type Drawing, type FormState, type GapUnit, type LengthUnit, type ScaffoldType,
 } from './form';
 import { jobShareText } from './share';
@@ -405,6 +405,7 @@ export function App() {
   };
 
   const g = result?.ok ? result.geometry! : undefined;
+  const bayPlan = useMemo(() => bayPlanFromForm(form), [form]);
   const m = (mm: number) => (form.lengthUnit === 'ft' ? `${(mm / 304.8).toFixed(1)}ft` : `${(mm / 1000).toFixed(2)}m`);
   const issues = result?.ok ? result.flags.filter((f) => f.level !== 'info') : [];
   const notes = result?.ok ? result.flags.filter((f) => f.level === 'info') : [];
@@ -522,7 +523,7 @@ export function App() {
                   <p className="not-calculated" role="status" data-testid="not-calculated">{NOT_CALCULATED_NOTE}</p>
                 )}
                 <Field label="Load duty"
-                  help={form.duty === 'light' || form.duty === 'very-light' ? '2.4m bays only with no more than one inside board, up to 10m, and no sheeting or tins (debris netting is allowed); otherwise 2.0m.' : form.duty === 'heavy' ? '1.8m bays, board transoms no more than 0.9m apart.' : form.duty === 'general' ? '2.0m bays.' : 'Choose the duty: it sets the longest bay.'}>
+                  help={DUTY_HELP[form.duty] ?? DUTY_HELP['']}>
                   <select aria-label="Duty" value={form.duty} onChange={(e) => set('duty', e.target.value as FormState['duty'])}>
                     <option value="">Choose…</option>
                     <option value="very-light">Very light duty</option>
@@ -580,30 +581,7 @@ export function App() {
             </section>
 
             <section>
-              <SectionHead index="03" title="Bays" right={g && <span className="mono-note">{g.bays.length} × {m(g.bays[0])}</span>} />
-              <div className="mini-card">
-                {g ? (
-                  <>
-                    <div className="baybar">{g.bays.map((b, i) => <div key={i} style={{ flexGrow: b }}>{m(b)}</div>)}</div>
-                    <p className="help strong">{form.bayCount.trim() ? `Set by hand · automatic would be ${autoBays ?? '?'} bays` : `Automatic from duty and length · longest bay ${m(g.maxBayMm)} · equal bays`}</p>
-                  </>
-                ) : <p className="help">Bays work out once duty, length and the rest are filled in.</p>}
-                <Field label="Number of bays" hint="blank = automatic">
-                  <NumField label="Number of bays" value={form.bayCount} onChange={(v) => set('bayCount', v)} min={1} max={60} placeholder={g && !form.bayCount.trim() ? String(g.bays.length) : undefined} />
-                </Field>
-                {form.bayCount.trim() && <button className="btn ghost" onClick={() => set('bayCount', '')}>Back to automatic</button>}
-                <details className="sub">
-                  <summary>Overrides</summary>
-                  <div className="grid2">
-                    <Field label="Longest bay" hint={u}><DimField label="Max bay" value={form.maxBayM} scale={1000} unit={u} onChange={(v) => set('maxBayM', v)} /></Field>
-                    <Field label="Width between rows" hint={u}><DimField label="Width between rows" value={form.rowSpacingMm} scale={1} unit={u} onChange={(v) => set('rowSpacingMm', v)} stepFt={0.25} stepM={0.05} /></Field>
-                  </div>
-                </details>
-              </div>
-            </section>
-
-            <section>
-              <SectionHead index="04" title="Lifts" right={g && <span className="mono-note">top {m(g.levelsMm[g.levelsMm.length - 1])}</span>} />
+              <SectionHead index="03" title="Lifts" right={g && <span className="mono-note">top {m(g.levelsMm[g.levelsMm.length - 1])}</span>} />
               <div className="grid2">
                 <Field label="Number of lifts"><NumField label="Number of lifts" value={form.lifts} onChange={setLifts} min={0} max={20} /></Field>
                 <Field label="Kicker" hint={u}><DimField label="Kicker height" value={form.kickerMm} scale={1} unit={u} onChange={(v) => set('kickerMm', v)} min={0} stepFt={0.25} stepM={0.05} /></Field>
@@ -630,6 +608,32 @@ export function App() {
                   );
                 })}
               </ul>
+            </section>
+
+            <section>
+              <SectionHead index="04" title="Bays" right={bayPlan?.count != null && bayPlan.eachMm != null ? <span className="mono-note">{bayPlan.count} × {m(bayPlan.eachMm)}</span> : undefined} />
+              <div className="mini-card" data-testid="bays-section">
+                {bayPlan ? (
+                  <>
+                    {bayPlan.count != null && bayPlan.eachMm != null && (
+                      <div className="baybar">{Array.from({ length: bayPlan.count }, (_, i) => <div key={i} style={{ flexGrow: bayPlan.eachMm }}>{m(bayPlan.eachMm!)}</div>)}</div>
+                    )}
+                    <p className="help strong" data-testid="bay-reason">{bayPlan.reason}</p>
+                    {form.bayCount.trim() && autoBays != null && <p className="help">Set by hand · automatic would be {autoBays} bays</p>}
+                  </>
+                ) : <p className="help">Choose the duty, then the max bay is worked out from duty, boards, cladding and lift height.</p>}
+                <Field label="Number of bays" hint="blank = automatic">
+                  <NumField label="Number of bays" value={form.bayCount} onChange={(v) => set('bayCount', v)} min={1} max={60} placeholder={bayPlan?.count != null && !form.bayCount.trim() ? String(bayPlan.count) : undefined} />
+                </Field>
+                {form.bayCount.trim() && <button className="btn ghost" onClick={() => set('bayCount', '')}>Back to automatic</button>}
+                <details className="sub">
+                  <summary>Overrides</summary>
+                  <div className="grid2">
+                    <Field label="Longest bay" hint={u}><DimField label="Max bay" value={form.maxBayM} scale={1000} unit={u} onChange={(v) => set('maxBayM', v)} /></Field>
+                    <Field label="Width between rows" hint={u}><DimField label="Width between rows" value={form.rowSpacingMm} scale={1} unit={u} onChange={(v) => set('rowSpacingMm', v)} stepFt={0.25} stepM={0.05} /></Field>
+                  </div>
+                </details>
+              </div>
             </section>
 
             <section id="ladders">
