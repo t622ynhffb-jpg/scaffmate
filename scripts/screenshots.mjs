@@ -83,10 +83,10 @@ try {
       await page.getByRole('button', { name: 'Save job' }).click();
 
       await fillJob(page, { name: '13ft three-lift (spec example)', customer: 'Example', address: 'Mill lane', lengthFt: 13, lifts: 3 });
-      await page.getByLabel('Loading quantities (round up to 5)').check();
+      await page.getByLabel('Loading quantities (round up)').check();
       await top(page); await page.screenshot({ path: `${OUT}/13ft-three-lift-loading-desktop.png`, fullPage: true });
       // expanded lines: 3-lift standard pattern (owner-confirmed) and swivels (guidance, with sources)
-      await page.getByLabel('Loading quantities (round up to 5)').uncheck();
+      await page.getByLabel('Loading quantities (round up)').uncheck();
       await page.getByRole('button', { name: /16ft tube/ }).click();
       await page.getByRole('button', { name: /Swivels/ }).click();
       await top(page); await page.screenshot({ path: `${OUT}/13ft-three-lift-rules-expanded-desktop.png`, fullPage: true });

@@ -26,6 +26,17 @@ const EQUIPMENT: Record<string, { category: GearLine['category']; item: string }
 };
 const CATEGORY_ORDER: GearLine['category'][] = ['Tubes', 'Boards', 'Fittings', 'Base plates & sole boards', 'Access', 'Additional equipment'];
 
+/**
+ * Order / loading round-up (owner t52): not a multiple of 10 goes up to the next 10
+ * (15 → 20); already on a 10 (and greater than 0) goes up by 5 (10 → 15). 0 stays 0.
+ * Never reduces the calculated count. Tick-box lines are not rounded.
+ */
+export function orderRoundUp(n: number): number {
+  if (n <= 0) return 0;
+  if (n % 10 === 0) return n + 5;
+  return Math.ceil(n / 10) * 10;
+}
+
 export function lineFor(c: Component): { key: string; category: GearLine['category']; item: string; sizeFt?: number; sizeM?: number } {
   if (c.kind === 'tube' && c.buttIn) return { key: `butt-${c.buttIn}`, category: 'Tubes', item: c.buttIn % 12 === 0 ? `${c.buttIn / 12}ft butt` : `${c.buttIn}in butt`, sizeFt: c.buttIn / 12 };
   if (c.kind === 'tube') return { key: `tube-${c.stockFt}`, category: 'Tubes', item: `${c.stockFt}ft tube`, sizeFt: c.stockFt };
@@ -37,7 +48,7 @@ export function lineFor(c: Component): { key: string; category: GearLine['catego
   return { key: `equip-${c.role}`, category: e.category, item: e.item };
 }
 
-export function buildGearList(components: Component[], loadingMultiple = 5): GearLine[] {
+export function buildGearList(components: Component[]): GearLine[] {
   const lines = new Map<string, GearLine & { _contrib: Map<string, GearContribution & { _reasons: Map<string, number> }> }>();
   for (const c of components) {
     const l = lineFor(c);
@@ -69,7 +80,7 @@ export function buildGearList(components: Component[], loadingMultiple = 5): Gea
     out.push({
       ...rest,
       contributions,
-      loadingQty: Math.ceil(line.qty / loadingMultiple) * loadingMultiple,
+      loadingQty: orderRoundUp(line.qty),
       hasAssumption: contributions.some((c) => c.status === 'assumption'),
       ...(rest.key === 'equip-scaff-steps' || rest.key.startsWith('extra-') ? { tick: true, qty: 1, loadingQty: 1 } : {}),
     });

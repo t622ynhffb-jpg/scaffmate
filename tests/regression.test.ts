@@ -3,7 +3,7 @@
  * Each assertion quotes the spec section it comes from. Quantities are the owner's,
  * the engine must reach them from the rules; nothing here is fed back into the engine.
  */
-import { RULE_BY_ID } from '../src/engine';
+import { RULE_BY_ID, orderRoundUp } from '../src/engine';
 import { describe, expect, it } from 'vitest';
 import { ft, ofRole, run, runFt, runs, sizes, standardColumns } from './helpers';
 
@@ -475,6 +475,29 @@ describe('Researched guidance rules', () => {
     expect(r.gearList.find((l) => l.item === 'Monoflex')?.tick).toBe(true);
     expect(r.gearList.some((l) => l.item === 'Debris netting')).toBe(false);
     expect(r.gearList.find((l) => l.item === 'Scaff steps')?.tick).toBe(true);
+  });
+
+  // OWNER RULE CHANGE (t52): loading / order round-up — next 10, or +5 if already on a 10.
+  it('loading quantities: 15 → 20, 10 → 15; 26ft one-lift doubles 92 → 100 (owner)', () => {
+    expect(orderRoundUp(0)).toBe(0);
+    expect(orderRoundUp(1)).toBe(10);
+    expect(orderRoundUp(9)).toBe(10);
+    expect(orderRoundUp(10)).toBe(15);
+    expect(orderRoundUp(13)).toBe(20);
+    expect(orderRoundUp(15)).toBe(20);
+    expect(orderRoundUp(20)).toBe(25);
+    expect(orderRoundUp(92)).toBe(100);
+    const r = run({ lengthMm: ft(26), lifts: 1, boardedLifts: [1], ladder: 'front-left' });
+    const doubles = r.gearList.find((l) => l.key === 'fitting-double')!;
+    expect(doubles.qty).toBe(92);
+    expect(doubles.loadingQty).toBe(100);
+    expect(r.gearList.find((l) => l.item === 'Scaff steps')!.tick).toBe(true);
+    expect(r.gearList.find((l) => l.item === 'Scaff steps')!.loadingQty).toBe(1);
+    for (const l of r.gearList) {
+      if (l.tick) continue;
+      expect(l.loadingQty).toBe(orderRoundUp(l.qty));
+      expect(l.loadingQty).toBeGreaterThanOrEqual(l.qty);
+    }
   });
 
 });

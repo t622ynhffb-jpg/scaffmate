@@ -932,6 +932,6 @@ export function calculate(input: JobInput, overrides: Partial<Params> = {}): Cal
   // ---- 16. Aggregate ---------------------------------------------------------------
   const rulesUsed = [...new Set(components.map((c) => c.ruleId).concat(flags.map((f) => f.ruleId).filter(Boolean) as string[]))];
   for (const id of rulesUsed) if (!RULE_BY_ID[id]) throw new Error(`Unknown rule id ${id}`);
-  const gearList = buildGearList(components, P.loadingMultiple);
+  const gearList = buildGearList(components);
   return { ok: true, errors: [], geometry, components, gearList, flags, rulesUsed };
 }

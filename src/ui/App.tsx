@@ -186,7 +186,7 @@ function Loadout({ result, loading, setLoading }: { result: CalcResult; loading:
       <TubeGrid result={result} loading={loading} />
       <label className="check">
         <input type="checkbox" checked={loading} onChange={(e) => setLoading(e.target.checked)} />
-        <span>Loading quantities (round up to 5)</span>
+        <span>Loading quantities (round up)</span>
       </label>
       {cats.map((cat) => (
         <div key={cat} className="cat">
