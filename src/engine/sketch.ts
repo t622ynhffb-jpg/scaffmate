@@ -98,6 +98,13 @@ function dim(els: SketchEl[], x1: number, y1: number, x2: number, y2: number, te
 
 const LADDER_RAD = (P.ladderAngleDeg * Math.PI) / 180; // 75° ≈ 1 out : 4 up
 
+/** A small X mark, used for a ledger brace (one component = two lines). */
+function ledgerBraceX(els: SketchEl[], cx: number, cy: number, size: number) {
+  els.push({ kind: 'line', role: 'ledger-brace', x1: cx - size, y1: cy - size, x2: cx + size, y2: cy + size });
+  els.push({ kind: 'line', role: 'ledger-brace', x1: cx + size, y1: cy - size, x2: cx - size, y2: cy + size });
+}
+
+
 /** Horizontal run (same units as the rise) for a vertical rise at the rulebook ladder angle. */
 function runForRise(rise: number) {
   return rise / Math.tan(LADDER_RAD);
@@ -245,6 +252,17 @@ function buildElevation(r: CalcResult, unit: SketchUnit): SketchView {
     const xa = X(g.pairX[rising ? i0 : i0 + 1] ?? 0);
     const xb = X(g.pairX[rising ? i0 + 1 : i0] ?? g.runLengthMm);
     els.push({ kind: 'line', role: 'sway-brace', x1: xa, y1: Y(levels[lift - 1]), x2: xb, y2: Y(levels[lift]) });
+  }
+
+  // Internal ledger braces: one X on the elevation at each engine position (pair × lift).
+  for (const b of ofRole(comps, 'ledger-brace')) {
+    const lift = b.position.lift ?? 1;
+    const pair = b.position.pair;
+    if (!pair || pair < 1 || pair > pairX.length) continue;
+    const x = pairX[pair - 1];
+    const z0 = levels[lift - 1] ?? 0;
+    const z1 = levels[lift] ?? z0;
+    ledgerBraceX(els, x, (Y(z0) + Y(z1)) / 2, 6);
   }
 
   const ladders = ofRole(comps, 'ladder');
@@ -461,12 +479,16 @@ function buildPlan(r: CalcResult, unit: SketchUnit, insideGapMm?: number): Sketc
     els.push({ kind: 'circle', role: 'standard', cx: x, cy: yOutsideStd, r: 3 });
   }
 
+  // Ledger braces in plan: an X between the inside and outside standards at each
+  // braced pair (all lifts at that pair coincide when looking down). Count still
+  // equals the engine total so it matches the gear list.
   const bracePairs = new Set(ofRole(comps, 'ledger-brace').map((c) => c.position.pair));
   for (const pair of bracePairs) {
     if (!pair) continue;
     const x = pairX[pair - 1];
     if (x === undefined) continue;
-    els.push({ kind: 'line', role: 'ledger-brace', x1: x, y1: yOutsideStd, x2: x, y2: yInsideStd });
+    const half = Math.max(6, Math.abs(yOutsideStd - yInsideStd) / 2);
+    ledgerBraceX(els, x, (yOutsideStd + yInsideStd) / 2, half);
   }
 
   const hasFrontOpening = comps.some((c) => c.role === 'ladder-gate') && comps.some((c) => c.role === 'halo-rail' && /front/.test(c.position.note ?? ''));
@@ -541,7 +563,7 @@ function buildPlan(r: CalcResult, unit: SketchUnit, insideGapMm?: number): Sketc
     hatches: ofRole(comps, 'ladder-hatch').length,
     ties: ofRole(comps, 'tie').length,
     swayBraces: ofRole(comps, 'sway-brace').length,
-    ledgerBraces: bracePairs.size,
+    ledgerBraces: ofRole(comps, 'ledger-brace').length,
   };
 
   void yFront;
@@ -571,7 +593,6 @@ export function engineSketchCounts(result: CalcResult): { elevation: SketchCount
   const comps = result.components;
   const outside = uniqueColumns(comps, 'outside');
   const all = uniqueColumns(comps);
-  const bracePairs = new Set(ofRole(comps, 'ledger-brace').map((c) => c.position.pair)).size;
   const common = {
     lifts: g.levelsMm.length - 1,
     bays: g.bays.length,
@@ -583,7 +604,7 @@ export function engineSketchCounts(result: CalcResult): { elevation: SketchCount
     ledgerBraces: ofRole(comps, 'ledger-brace').length,
   };
   return {
-    elevation: { ...common, standardPosts: outside, ledgerBraces: ofRole(comps, 'ledger-brace').length },
-    plan: { ...common, standardPosts: all, ledgerBraces: bracePairs },
+    elevation: { ...common, standardPosts: outside },
+    plan: { ...common, standardPosts: all },
   };
 }

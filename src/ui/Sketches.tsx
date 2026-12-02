@@ -60,6 +60,7 @@ const LEGEND: { cls: string; label: string }[] = [
   { cls: 'lg-deck', label: 'Boarded deck planks' },
   { cls: 'lg-transom', label: 'Transom ends · schematic' },
   { cls: 'lg-brace', label: 'Sway-brace diagonal' },
+  { cls: 'lg-ledger-brace', label: 'Ledger brace' },
   { cls: 'lg-ladder', label: 'Ladder · gate · hatch' },
 ];
 

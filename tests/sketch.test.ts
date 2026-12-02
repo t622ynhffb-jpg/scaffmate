@@ -14,6 +14,7 @@ function expectCountsMatch(over: Parameters<typeof run>[0], opts?: { insideGapMm
   expect(sketches.elevation.counts.hatches).toBe(expected.elevation.hatches);
   expect(sketches.elevation.counts.ties).toBe(expected.elevation.ties);
   expect(sketches.elevation.counts.swayBraces).toBe(expected.elevation.swayBraces);
+  expect(sketches.elevation.counts.ledgerBraces).toBe(expected.elevation.ledgerBraces);
   expect(sketches.plan.counts.standardPosts).toBe(expected.plan.standardPosts);
   expect(sketches.plan.counts.lifts).toBe(expected.plan.lifts);
   expect(sketches.plan.counts.bays).toBe(expected.plan.bays);
@@ -93,5 +94,54 @@ describe('2D sketches follow the engine', () => {
     expectCountsMatch({ lengthMm: ft(13), lifts: 3, boardedLifts: [1, 2, 3], ladder: 'internal' });
     expectCountsMatch({ lengthMm: ft(26), lifts: 1, boardedLifts: [1], ladder: 'front-right', insideGapMm: 300 });
     expectCountsMatch({ lengthMm: ft(26), lifts: 2, boardedLifts: [2], ladder: 'none' });
+  });
+
+  it('ledger brace marks on the elevation equal the engine ledger-brace count (26ft 3-lift)', () => {
+    const r = run({ lengthMm: ft(26), lifts: 3, boardedLifts: [1, 2, 3], ladder: 'front-left' });
+    const s = buildSketches(r, { unit: 'ft' });
+    const engine = ofRole(r, 'ledger-brace');
+    expect(engine.length).toBeGreaterThan(0);
+    expect(s.elevation.counts.ledgerBraces).toBe(engine.length);
+    expect(s.plan.counts.ledgerBraces).toBe(engine.length);
+    expect(engineSketchCounts(r).elevation.ledgerBraces).toBe(engine.length);
+    expect(engineSketchCounts(r).plan.ledgerBraces).toBe(engine.length);
+
+    const elevLines = s.elevation.elements.filter((e): e is Extract<typeof e, { kind: 'line' }> =>
+      e.role === 'ledger-brace' && e.kind === 'line');
+    expect(elevLines.length).toBe(engine.length * 2);
+
+    const posts = s.elevation.elements.filter((e): e is Extract<typeof e, { kind: 'line' }> =>
+      e.role === 'standard' && e.kind === 'line');
+    const postXs = [...new Set(posts.map((e) => e.x1))].sort((a, b) => a - b);
+    expect(postXs.length).toBe(r.geometry!.pairX.length);
+
+    const mid = (e: { x1: number; y1: number; x2: number; y2: number }) => ({ x: (e.x1 + e.x2) / 2, y: (e.y1 + e.y2) / 2 });
+    const marks = [];
+    for (let i = 0; i < elevLines.length; i += 2) {
+      const a = mid(elevLines[i]);
+      const b = mid(elevLines[i + 1]);
+      expect(Math.abs(a.x - b.x)).toBeLessThan(0.5);
+      expect(Math.abs(a.y - b.y)).toBeLessThan(0.5);
+      marks.push({ x: a.x, y: a.y });
+    }
+    expect(marks).toHaveLength(engine.length);
+
+    const baseY = Math.max(...posts.map((e) => Math.max(e.y1, e.y2)));
+    const g = r.geometry!;
+    const sx = (postXs[postXs.length - 1] - postXs[0]) / (g.pairX[g.pairX.length - 1] - g.pairX[0]);
+
+    for (const b of engine) {
+      const pair = b.position.pair!;
+      const lift = b.position.lift!;
+      const expectX = postXs[pair - 1];
+      const midZ = (g.levelsMm[lift - 1] + g.levelsMm[lift]) / 2;
+      const expectY = baseY - midZ * sx;
+      const hit = marks.some((m) => Math.abs(m.x - expectX) < 1 && Math.abs(m.y - expectY) < 2);
+      expect(hit, `ledger brace at pair ${pair}, lift ${lift}`).toBe(true);
+    }
+
+    const planLines = s.plan.elements.filter((e) => e.role === 'ledger-brace' && e.kind === 'line');
+    const uniquePairs = new Set(engine.map((c) => c.position.pair)).size;
+    expect(planLines.length).toBe(uniquePairs * 2);
   });
 });
