@@ -7,8 +7,8 @@ import { useMemo, useState, type ReactNode } from 'react';
 import { RULE_BY_ID, SOURCES, calculate } from '../engine';
 import type { CalcResult, GearLine, RuleStatus } from '../engine';
 import {
-  EXTRA_ITEMS, NOT_CALCULATED_NOTE, RECOMMENDED_LIFT_M, SCAFFOLD_TYPES, blankForm, fromMm, landingOf, liftAccessValue, liftLadderOf, mapLinks, mmString, normalizeForm, parseLiftAccess, scaffoldTypeLabel, switchUnit, taughtSetup,
-  toJobInput, toMm, typeIsCalculated, whatsappUrl, type Drawing, type FormState, type LengthUnit, type ScaffoldType,
+  EXTRA_ITEMS, INSIDE_GAP_LIMIT_HELP, NOT_CALCULATED_NOTE, RECOMMENDED_LIFT_M, SCAFFOLD_TYPES, blankForm, fromGapMm, fromMm, gapOverLimit, gapUnit, landingOf, liftAccessValue, liftLadderOf, mapLinks, mmString, normalizeForm, parseLiftAccess, scaffoldTypeLabel, switchUnit, taughtSetup,
+  toGapMm, toJobInput, toMm, typeIsCalculated, whatsappUrl, type Drawing, type FormState, type GapUnit, type LengthUnit, type ScaffoldType,
 } from './form';
 import { jobShareText } from './share';
 import { loadJobs, saveJobs, type SavedJob } from './storage';
@@ -67,16 +67,19 @@ function Field(props: { label: string; hint?: string; help?: ReactNode; children
 }
 
 /** Bordered number box with − / + (old app NumField). */
-function NumField(props: { label: string; value: string; onChange: (v: string) => void; step?: number; min?: number; max?: number; unit?: string; placeholder?: string }) {
+function NumField(props: { label: string; value: string; onChange: (v: string) => void; step?: number; min?: number; max?: number; unit?: string; placeholder?: string; parse?: (v: string) => number }) {
   const step = props.step ?? 1;
+  const parse = props.parse ?? ((v: string) => Number(v));
   const bump = (d: number) => {
-    const base = props.value.trim() === '' ? Number(props.placeholder) || 0 : Number(props.value) || 0;
+    const raw = props.value.trim() === '' ? (props.placeholder ?? '') : props.value;
+    const parsed = parse(raw);
+    const base = Number.isFinite(parsed) ? parsed : 0;
     let v = Math.round((base + d) * 1000) / 1000;
     if (props.min !== undefined) v = Math.max(props.min, v);
     if (props.max !== undefined) v = Math.min(props.max, v);
     props.onChange(String(v));
   };
-  const invalid = props.value.trim() !== '' && !Number.isFinite(Number(props.value));
+  const invalid = props.value.trim() !== '' && !Number.isFinite(parse(props.value));
   return (
     <div className={cx('num', invalid && 'invalid')}>
       <button type="button" aria-label={`Decrease ${props.label}`} onClick={() => bump(-step)}>−</button>
@@ -133,6 +136,35 @@ function DimField(props: { label: string; value: string; scale: 1 | 1000; unit: 
     <>
       <NumField label={props.label} value={text} onChange={change} unit={props.unit} placeholder={toUnit(props.placeholder)}
         step={props.unit === 'ft' ? props.stepFt ?? 0.5 : props.stepM ?? 0.1} min={props.min} max={props.max === undefined ? undefined : Number(toUnit(String(props.max)))} />
+      {mmHint && <span className="mono-note dim-mm">{mmHint}</span>}
+    </>
+  );
+}
+
+/**
+ * Gap from structure: shown in inches when the job is in feet, and in millimetres when the job is in metres.
+ * The stored value stays in mm, so switching units and the 225mm rail threshold never drift.
+ */
+function GapField(props: { value: string; unit: GapUnit; onChange: (storedMm: string) => void }) {
+  const shown = (stored: string) => (stored.trim() === '' ? '' : fromGapMm(stored, props.unit));
+  const [st, setSt] = useState(() => ({ text: shown(props.value), value: props.value, unit: props.unit }));
+  let text = st.text;
+  if (st.value !== props.value || st.unit !== props.unit) {
+    text = shown(props.value);
+    setSt({ text, value: props.value, unit: props.unit });
+  }
+  const change = (v: string) => {
+    const mm = toGapMm(v, props.unit);
+    const stored = v.trim() === '' ? '' : Number.isFinite(mm) ? mmString(mm) : v;
+    setSt({ text: v, value: stored, unit: props.unit });
+    props.onChange(stored);
+  };
+  const mmHint = props.unit === 'in' && props.value.trim() !== '' && Number.isFinite(Number(props.value)) ? `= ${mmString(Number(props.value))}mm` : '';
+  return (
+    <>
+      <NumField label="Gap from structure" value={text} onChange={change} unit={props.unit} min={0}
+        step={props.unit === 'in' ? 0.125 : 5}
+        parse={(v) => { const mm = toGapMm(v, props.unit); return Number.isFinite(mm) ? Number(fromGapMm(mm, props.unit)) : NaN; }} />
       {mmHint && <span className="mono-note dim-mm">{mmHint}</span>}
     </>
   );
@@ -318,8 +350,8 @@ export function App() {
     return r.ok ? r.geometry!.bays.length : undefined;
   }, [input]);
   const u = form.lengthUnit;
-  const gapMm = Number(form.insideGapMm);
-  const gapOver = form.insideGapMm.trim() !== '' && Number.isFinite(gapMm) && gapMm > 225;
+  const gapOver = gapOverLimit(form.insideGapMm);
+  const gUnit = gapUnit(u);
   const landing = landingOf(form);
   const setLiftLadder = (lift: number, patch: Partial<{ on: boolean; end: 'left' | 'right'; access: 'front' | 'stop-end' | 'internal' }>) => {
     setForm((f) => {
@@ -521,11 +553,13 @@ export function App() {
                     <p className="help">Towards the building, on the transom ends.</p>
                   </div>
                 </div>
-                <Field label="Gap from structure" hint={u} help="Over 225mm brings up the inside handrail choice.">
-                  <DimField label="Gap from structure" value={form.insideGapMm ?? ''} scale={1} unit={u} onChange={(v) => set('insideGapMm', v)} min={0} stepFt={0.25} stepM={0.025} />
+                <Field label="Gap from structure" hint={gUnit} help={`Over ${INSIDE_GAP_LIMIT_HELP} brings up the inside handrail choice.`} >
+                  <div data-testid="gap-field">
+                    <GapField value={form.insideGapMm ?? ''} unit={gUnit} onChange={(v) => set('insideGapMm', v)} />
+                  </div>
                 </Field>
                 {gapOver && (
-                  <Field label="Inside handrail (gap over 225mm)" help="None means no inside rail.">
+                  <Field label={`Inside handrail (gap over ${INSIDE_GAP_LIMIT_HELP})`} help="None means no inside rail.">
                     <Segmented label="Inside guardrail" value={form.insideRailMethod ?? 'stop-ends'} onChange={(v) => set('insideRailMethod', v)}
                       options={[{ value: 'stop-ends', label: 'Off stop ends' }, { value: 'base-out', label: 'Based out' }, { value: 'none', label: 'None' }]} />
                   </Field>

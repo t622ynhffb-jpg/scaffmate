@@ -68,7 +68,7 @@ export interface Drawing {
  * Everything the job form holds, as typed (strings so new jobs can be truly blank).
  * Lengths are held in ONE internal unit so switching ft / m never drifts:
  * lengthMm, kickerMm, insideGapMm, rowSpacingMm in mm; liftHeightM, liftHeightsM, maxBayM in metres.
- * lengthUnit only changes how they are shown and typed.
+ * lengthUnit only changes how they are shown and typed. The gap is shown in inches when the job is in feet, and in millimetres when the job is in metres.
  */
 export interface FormState {
   jobName: string;
@@ -112,6 +112,16 @@ export interface FormState {
 
 /* ---- units ---- */
 const MM_PER: Record<LengthUnit, number> = { ft: 304.8, m: 1000 };
+const MM_PER_IN = 25.4;
+
+/** Inside handrail comes up only when the stored gap is over this, in millimetres. Never compare a rounded inch display. */
+export const INSIDE_GAP_LIMIT_MM = 225;
+/** Help text only. 8 7/8in is 225.425mm, a little over 225mm; the rail still trips only when stored mm > 225. */
+export const INSIDE_GAP_LIMIT_HELP = '225mm / 8 7/8in';
+
+/** The gap follows the job ft/m toggle, but is shown in inches or millimetres, not feet or metres. */
+export type GapUnit = 'in' | 'mm';
+export const gapUnit = (u: LengthUnit): GapUnit => (u === 'ft' ? 'in' : 'mm');
 
 /** Show a length held in mm in the chosen unit (ft to 2 dp, m to 3 dp, no trailing zeros). Display only, never stored. */
 export function fromMm(mm: number | string, unit: LengthUnit): string {
@@ -127,6 +137,52 @@ export function toMm(text: string, unit: LengthUnit): number {
   if (text.trim() === '') return NaN;
   const n = Number(text);
   return Number.isFinite(n) ? n * MM_PER[unit] : NaN;
+}
+
+/** Show a gap held in mm as inches (3 dp, lossless with 0.1mm storage) or millimetres. Display only, never stored. */
+export function fromGapMm(mm: number | string, unit: GapUnit): string {
+  const n = typeof mm === 'string' ? (mm.trim() === '' ? NaN : Number(mm)) : mm;
+  if (!Number.isFinite(n)) return '';
+  if (unit === 'mm') return mmString(n);
+  const v = Math.round((n / MM_PER_IN) * 1000) / 1000;
+  return String(v);
+}
+
+/** Parse inches (decimal or a fraction such as 8 7/8) or millimetres into mm. */
+export function toGapMm(text: string, unit: GapUnit): number {
+  const t = text.trim().toLowerCase().replace(/["″]/g, '').replace(/\s*(mm|inches|inch|in)\s*$/i, '').trim();
+  if (t === '') return NaN;
+  if (unit === 'mm') {
+    const n = Number(t);
+    return Number.isFinite(n) ? n : NaN;
+  }
+  const inches = parseInches(t);
+  return Number.isFinite(inches) ? inches * MM_PER_IN : NaN;
+}
+
+function parseInches(t: string): number {
+  const mixed = /^(-?\d+(?:\.\d+)?)\s*[-\s]\s*(\d+)\s*\/\s*(\d+)$/.exec(t);
+  if (mixed) {
+    const whole = Number(mixed[1]), num = Number(mixed[2]), den = Number(mixed[3]);
+    if (den === 0) return NaN;
+    const sign = whole < 0 ? -1 : 1;
+    return sign * (Math.abs(whole) + num / den);
+  }
+  const frac = /^(-?)(\d+)\s*\/\s*(\d+)$/.exec(t);
+  if (frac) {
+    const den = Number(frac[3]);
+    if (den === 0) return NaN;
+    return (frac[1] === '-' ? -1 : 1) * Number(frac[2]) / den;
+  }
+  const n = Number(t);
+  return Number.isFinite(n) ? n : NaN;
+}
+
+/** True when the stored gap (mm) is over the inside-rail limit. Uses the canonical mm value, never a rounded display. */
+export function gapOverLimit(insideGapMm: string | number | undefined): boolean {
+  if (insideGapMm === undefined) return false;
+  const n = typeof insideGapMm === 'string' ? (insideGapMm.trim() === '' ? NaN : Number(insideGapMm)) : insideGapMm;
+  return Number.isFinite(n) && n > INSIDE_GAP_LIMIT_MM;
 }
 
 /** Store mm as a string without float noise (0.1mm is plenty). */
