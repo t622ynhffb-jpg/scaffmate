@@ -88,6 +88,40 @@ function dim(els: SketchEl[], x1: number, y1: number, x2: number, y2: number, te
   }
 }
 
+const LADDER_RAD = (P.ladderAngleDeg * Math.PI) / 180; // 75° ≈ 1 out : 4 up
+
+/** Horizontal run (SVG units) for a vertical rise at the rulebook ladder angle. */
+function runForRise(rise: number) {
+  return rise / Math.tan(LADDER_RAD);
+}
+
+function pastLanding(footX: number, footZ: number, landX: number, landZ: number, along = P.ladderProjectionMm / U) {
+  const dx = landX - footX, dz = landZ - footZ;
+  const len = Math.hypot(dx, dz) || 1;
+  return { x: landX + (dx / len) * along, z: landZ + (dz / len) * along };
+}
+
+/** Two stiles and rungs on a slope, in z-up coordinates converted with Y. */
+function drawAngledLadder(els: SketchEl[], Y: (z: number) => number, footX: number, footZ: number, topX: number, topZ: number, width = 7) {
+  const dx = topX - footX, dz = topZ - footZ;
+  const len = Math.hypot(dx, dz) || 1;
+  const nx = (-dz / len) * (width / 2);
+  const nz = (dx / len) * (width / 2);
+  els.push({ kind: 'line', role: 'ladder', x1: footX + nx, y1: Y(footZ + nz), x2: topX + nx, y2: Y(topZ + nz) });
+  els.push({ kind: 'line', role: 'ladder', x1: footX - nx, y1: Y(footZ - nz), x2: topX - nx, y2: Y(topZ - nz) });
+  for (let d = 10; d < len - 6; d += 10) {
+    const x = footX + (dx / len) * d;
+    const z = footZ + (dz / len) * d;
+    els.push({ kind: 'line', role: 'ladder', x1: x + nx, y1: Y(z + nz), x2: x - nx, y2: Y(z - nz) });
+  }
+}
+
+function drawLadderSole(els: SketchEl[], Y: (z: number) => number, footX: number, footZ: number) {
+  els.push({ kind: 'rect', role: 'sole-board', x: footX - 10, y: Y(footZ), w: 20, h: 4 });
+  els.push({ kind: 'label', role: 'label', x: footX, y: Y(footZ) + 14, text: 'Sole board', anchor: 'middle' });
+}
+
+
 function buildElevation(r: CalcResult, unit: SketchUnit): SketchView {
   const g = r.geometry as Geometry;
   const comps = r.components;
@@ -167,61 +201,123 @@ function buildElevation(r: CalcResult, unit: SketchUnit): SketchView {
     void startX;
   }
 
-  // ladders, halo, gate, hatches, ties
+  // Ladders. A front ladder leans OUT from the face (1 in 4 / 75°), so it cannot
+  // be shown to scale in the front elevation; a side-view inset holds the slope.
+  // Stop-end ladders lean in the plane of this elevation and are drawn on it.
   const ladders = ofRole(comps, 'ladder');
   const isInternal = ladders.length > 0 && !comps.some((c) => c.role === 'halo-rail') && !comps.some((c) => c.role === 'ladder-gate');
   const stopEndLadder = comps.some((c) => c.role === 'halo-rail' && /across the stop end|stop end/.test(c.reason ?? ''))
     || (comps.some((c) => c.role === 'halo-rail') && !hasFrontOpening);
+  const groundLadders = ladders.filter((c) => /Ground to/.test(c.reason));
+  const upperLadders = ladders.filter((c) => /through the hatch/.test(c.reason));
+  const haloD = P.haloDepthMm / U;
 
-  for (const lad of ladders.filter((c) => c.position.lift === landingLift || ladders.indexOf(c) === 0)) {
-    const end = lad.position.end ?? 'left';
-    const zTop = levels[lad.position.lift ?? landingLift];
-    if (isInternal) {
-      const hx = end === 'left' ? X(opening / 2) : X(L - opening / 2);
-      els.push({ kind: 'line', role: 'ladder', x1: hx - 4, y1: Y(0), x2: hx - 4, y2: Y(zTop) });
-      els.push({ kind: 'line', role: 'ladder', x1: hx + 4, y1: Y(0), x2: hx + 4, y2: Y(zTop) });
-      for (let z = 20; z < zTop; z += 20)
-        els.push({ kind: 'line', role: 'ladder', x1: hx - 4, y1: Y(z), x2: hx + 4, y2: Y(z) });
-    } else if (stopEndLadder && !hasFrontOpening) {
-      const x = end === 'left' ? left - 14 : right + 14;
-      const x2 = end === 'left' ? left - 6 : right + 6;
-      els.push({ kind: 'line', role: 'ladder', x1: x, y1: Y(0), x2: x, y2: Y(zTop + 20) });
-      els.push({ kind: 'line', role: 'ladder', x1: x2, y1: Y(0), x2: x2, y2: Y(zTop + 20) });
-      for (let z = 20; z < zTop + 10; z += 20)
-        els.push({ kind: 'line', role: 'ladder', x1: x, y1: Y(z), x2: x2, y2: Y(z) });
-    } else {
-      const x0 = end === 'left' ? left + 4 : right - opening + 4;
-      const x1 = x0 + opening - 8;
-      els.push({ kind: 'line', role: 'ladder', x1: x0, y1: Y(0), x2: x0, y2: Y(zTop + 20) });
-      els.push({ kind: 'line', role: 'ladder', x1: x1, y1: Y(0), x2: x1, y2: Y(zTop + 20) });
-      for (let z = 20; z < zTop + 10; z += 20)
-        els.push({ kind: 'line', role: 'ladder', x1: x0, y1: Y(z), x2: x1, y2: Y(z) });
-    }
-  }
-
-  if (ofRole(comps, 'halo-rail').length) {
+  // Opening, halo and gate on the FACE of the front elevation (no vertical in-bay ladder).
+  if (ofRole(comps, 'halo-rail').length && hasFrontOpening) {
     const end = ofRole(comps, 'halo-rail')[0].position.end ?? groundEnd;
     const z = levels[ofRole(comps, 'halo-rail')[0].position.lift ?? landingLift];
-    const depth = P.haloDepthMm / U;
-    if (hasFrontOpening) {
-      const x0 = end === 'left' ? left - 4 : right - opening - 4;
-      const x1 = end === 'left' ? left + opening + 4 : right + 4;
-      els.push({ kind: 'polyline', role: 'halo', points: [[x0, Y(z + midOff)], [x0, Y(z + mainOff + 8)], [x1, Y(z + mainOff + 8)], [x1, Y(z + midOff)]] });
-      els.push({ kind: 'polyline', role: 'halo', points: [[x0, Y(z + midOff - 6)], [x0 - 2, Y(z + midOff - 6)], [x0 - 2, Y(z + mainOff + 14)], [x1 + 2, Y(z + mainOff + 14)], [x1 + 2, Y(z + midOff - 6)], [x1, Y(z + midOff - 6)]] });
-      void depth;
-    } else {
-      const x = end === 'left' ? left - 20 : right + 6;
-      els.push({ kind: 'rect', role: 'halo', x, y: Y(z + mainOff + 10), w: 14, h: mainOff - midOff + 16 });
-    }
+    const x0 = end === 'left' ? left : right - opening;
+    const x1 = end === 'left' ? left + opening : right;
+    els.push({ kind: 'polyline', role: 'halo', points: [[x0, Y(z + midOff)], [x0, Y(z + mainOff + 6)], [x1, Y(z + mainOff + 6)], [x1, Y(z + midOff)]] });
+    els.push({ kind: 'label', role: 'label', x: (x0 + x1) / 2, y: Y(z + mainOff + 16), text: 'Halo', anchor: 'middle' });
   }
-
   if (ofRole(comps, 'ladder-gate').length && hasFrontOpening) {
     const end = ofRole(comps, 'ladder-gate')[0].position.end ?? groundEnd;
     const z = levels[ofRole(comps, 'ladder-gate')[0].position.lift ?? landingLift];
     const x = end === 'left' ? X(opening) : X(L - opening);
-    const swing = end === 'left' ? 14 : -14;
+    const swing = end === 'left' ? 12 : -12;
     els.push({ kind: 'line', role: 'gate', x1: x, y1: Y(z), x2: x, y2: Y(z + mainOff) });
-    els.push({ kind: 'line', role: 'gate', x1: x, y1: Y(z + mainOff), x2: x + swing, y2: Y(z + mainOff - 8) });
+    els.push({ kind: 'line', role: 'gate', x1: x, y1: Y(z + midOff), x2: x + swing, y2: Y(z + midOff - 6) });
+    els.push({ kind: 'label', role: 'label', x: x + swing * 0.6, y: Y(z + midOff + 12), text: 'Gate', anchor: 'middle' });
+  }
+
+  // Stop-end ladder: the lean is in this elevation (out from the end).
+  if (stopEndLadder && !hasFrontOpening) {
+    for (const lad of groundLadders) {
+      const end = lad.position.end ?? 'left';
+      const landZ = levels[lad.position.lift ?? landingLift];
+      const run = runForRise(landZ);
+      const landX = end === 'left' ? left : right;
+      const footX = end === 'left' ? left - run : right + run;
+      const top = pastLanding(footX, 0, landX, landZ);
+      drawLadderSole(els, Y, footX, 0);
+      drawAngledLadder(els, Y, footX, 0, top.x, top.z);
+      const hx = end === 'left' ? landX - haloD : landX;
+      els.push({ kind: 'rect', role: 'halo', x: hx, y: Y(landZ + mainOff + 6), w: haloD, h: mainOff + 8 });
+    }
+    for (const lad of upperLadders) {
+      const end = lad.position.end ?? 'left';
+      const to = lad.position.lift ?? 2;
+      const from = to - 1;
+      const footZ = levels[from] + midOff;
+      const landZ = levels[to];
+      const run = runForRise(landZ - footZ);
+      const landX = end === 'left' ? left : right;
+      const footX = end === 'left' ? left - run : right + run;
+      const top = pastLanding(footX, footZ, landX, landZ);
+      drawAngledLadder(els, Y, footX, footZ, top.x, top.z, 6);
+    }
+  }
+
+  // Front (and internal) ladders: one side-view inset, because the slope is out
+  // from the face and cannot be shown to scale on the front elevation. Upper
+  // ladders at either end are drawn together here as a climb diagram (foot on
+  // the handrail, leaning inboard through the hatch at 1 in 4).
+  let insetRight = right + padR;
+  if ((hasFrontOpening || isInternal) && ladders.length) {
+    const along = P.ladderProjectionMm / U;
+    let inboard = 12;
+    let outboard = 24;
+    for (const lad of groundLadders) {
+      const landZ = levels[lad.position.lift ?? landingLift];
+      const run = runForRise(landZ);
+      const top = pastLanding(run, 0, 0, landZ, along);
+      inboard = Math.max(inboard, Math.max(0, -top.x) + 8);
+      outboard = Math.max(outboard, run + 36);
+    }
+    for (const lad of upperLadders) {
+      const to = lad.position.lift ?? 2;
+      const footZ = levels[to - 1] + midOff;
+      const landZ = levels[to];
+      const run = runForRise(landZ - footZ);
+      const top = pastLanding(0, footZ, -run, landZ, along);
+      inboard = Math.max(inboard, Math.max(0, -top.x) + 8);
+    }
+    const faceX = right + 48 + inboard;
+    const insetLeft = faceX - inboard;
+    els.push({ kind: 'line', role: 'dimension', x1: right + 24, y1: Y(H), x2: right + 24, y2: Y(0) });
+    els.push({ kind: 'label', role: 'title', x: insetLeft, y: 18, text: 'Ladder, side view', anchor: 'start' });
+    els.push({ kind: 'label', role: 'disclaimer', x: insetLeft, y: 30, text: '1 in 4 (75°)', anchor: 'start' });
+    els.push({ kind: 'line', role: 'ground', x1: insetLeft, y1: Y(0), x2: faceX + outboard, y2: Y(0) });
+    els.push({ kind: 'line', role: 'standard', x1: faceX, y1: Y(0), x2: faceX, y2: Y(H) });
+    for (let lift = 0; lift < levels.length; lift++)
+      els.push({ kind: 'line', role: 'ledger', x1: faceX - 10, y1: Y(levels[lift]), x2: faceX + 10, y2: Y(levels[lift]) });
+
+    for (const lad of groundLadders) {
+      const landZ = levels[lad.position.lift ?? landingLift];
+      const run = runForRise(landZ);
+      const footX = faceX + run;
+      const top = pastLanding(footX, 0, faceX, landZ, along);
+      drawLadderSole(els, Y, footX, 0);
+      drawAngledLadder(els, Y, footX, 0, top.x, top.z);
+      els.push({ kind: 'rect', role: 'halo', x: faceX, y: Y(landZ + mainOff + 6), w: Math.max(haloD, 8), h: mainOff - midOff + 12 });
+      els.push({ kind: 'label', role: 'label', x: faceX + haloD / 2, y: Y(landZ + mainOff + 16), text: 'Halo', anchor: 'middle' });
+      if (ofRole(comps, 'ladder-gate').length) {
+        els.push({ kind: 'line', role: 'gate', x1: faceX, y1: Y(landZ), x2: faceX + 8, y2: Y(landZ + midOff) });
+        els.push({ kind: 'label', role: 'label', x: faceX + 14, y: Y(landZ + midOff / 2), text: 'Gate', anchor: 'start' });
+      }
+    }
+    for (const lad of upperLadders) {
+      // sits on the lower handrail, rises at 1 in 4 through the hatch (inboard)
+      const to = lad.position.lift ?? 2;
+      const footZ = levels[to - 1] + midOff;
+      const landZ = levels[to];
+      const run = runForRise(landZ - footZ);
+      const top = pastLanding(faceX, footZ, faceX - run, landZ, along);
+      drawAngledLadder(els, Y, faceX, footZ, top.x, top.z, 6);
+    }
+    // titles need ~200 units; sole-board label sits around the foot
+    insetRight = faceX + outboard + 16;
   }
 
   for (const h of ofRole(comps, 'ladder-hatch')) {
@@ -255,7 +351,7 @@ function buildElevation(r: CalcResult, unit: SketchUnit): SketchView {
   dim(els, left, Y(0), right, Y(0), `Overall ${fmtLen(g.runLengthMm, unit)}`, 44, 'h');
 
   const counts: SketchCounts = {
-    standardPosts: els.filter((e) => e.role === 'standard' && e.kind === 'line').length,
+    standardPosts: els.filter((e) => e.role === 'standard' && e.kind === 'line' && e.x1 >= left - 0.5 && e.x1 <= right + 0.5).length,
     lifts: g.levelsMm.length - 1,
     bays: g.bays.length,
     ladders: ladders.length,
@@ -269,7 +365,7 @@ function buildElevation(r: CalcResult, unit: SketchUnit): SketchView {
   return {
     id: 'elevation',
     title: 'Front elevation (outside face)',
-    viewBox: { x: 0, y: 0, w: padL + L + padR, h: padT + H + padB },
+    viewBox: { x: 0, y: 0, w: Math.max(padL + L + padR, insetRight + 16), h: padT + H + padB },
     elements: els,
     counts,
   };
@@ -290,7 +386,8 @@ function buildPlan(r: CalcResult, unit: SketchUnit, insideGapMm?: number): Sketc
 
   // y: building at the top, then gap, inside boards, inside standards, outside boards, outside standards, maybe halo in front
   const hasFrontHalo = comps.some((c) => c.role === 'halo-rail' && /front/.test(c.position.note ?? ''));
-  const frontExtra = hasFrontHalo ? haloD + 16 : 16;
+  const landingZForPad = g.levelsMm[(ofRole(comps, 'ladder').find((c) => /Ground to/.test(c.reason))?.position.lift) ?? g.boardedLifts[0] ?? 1] ?? g.levelsMm[1] ?? 0;
+  const frontExtra = hasFrontHalo ? Math.max(haloD, runForRise(landingZForPad / U)) + 28 : 16;
   const depth = (showGap ? gap : 10) + insideW + row + frontExtra;
   const els: SketchEl[] = [];
   const X = (xmm: number) => padL + xmm;
@@ -355,15 +452,25 @@ function buildPlan(r: CalcResult, unit: SketchUnit, insideGapMm?: number): Sketc
   const stopEndLadder = comps.some((c) => c.role === 'halo-rail') && !hasFrontOpening;
   const isInternal = ofRole(comps, 'ladder').length > 0 && !comps.some((c) => c.role === 'halo-rail') && !comps.some((c) => c.role === 'ladder-gate');
 
-  // ladders / halo / gate in plan
+  // ladders / halo / gate in plan. A front ladder stands OUT from the face, foot on a sole board.
+  const groundLad = ofRole(comps, 'ladder').find((c) => /Ground to/.test(c.reason));
+  const landingZ = g.levelsMm[groundLad?.position.lift ?? g.boardedLifts[0] ?? 1] ?? g.levelsMm[1];
+  const groundRun = runForRise(landingZ / U);
   if (hasFrontOpening) {
     const x0 = groundEnd === 'left' ? left : right - opening;
     const x1 = x0 + opening;
-    els.push({ kind: 'rect', role: 'halo', x: x0 - 4, y: yOutsideStd, w: opening + 8, h: haloD });
-    els.push({ kind: 'line', role: 'ladder', x1: x0 + 6, y1: yOutsideStd, x2: x0 + 6, y2: yOutsideStd + haloD + 10 });
-    els.push({ kind: 'line', role: 'ladder', x1: x1 - 6, y1: yOutsideStd, x2: x1 - 6, y2: yOutsideStd + haloD + 10 });
-    for (let y = yOutsideStd + 8; y < yOutsideStd + haloD + 8; y += 8)
-      els.push({ kind: 'line', role: 'ladder', x1: x0 + 6, y1: y, x2: x1 - 6, y2: y });
+    const mid = (x0 + x1) / 2;
+    const stile = 6;
+    // halo is a 3-sided box 600mm out from the outside standards
+    els.push({ kind: 'polyline', role: 'halo', points: [[x0 - 2, yOutsideStd], [x0 - 2, yOutsideStd + haloD], [x1 + 2, yOutsideStd + haloD], [x1 + 2, yOutsideStd]] });
+    // ladder footprint: stiles from the face out to the foot (run = rise / tan 75°)
+    const footY = yOutsideStd + groundRun;
+    els.push({ kind: 'line', role: 'ladder', x1: mid - stile, y1: yOutsideStd, x2: mid - stile, y2: footY });
+    els.push({ kind: 'line', role: 'ladder', x1: mid + stile, y1: yOutsideStd, x2: mid + stile, y2: footY });
+    for (let y = yOutsideStd + 8; y < footY - 4; y += 8)
+      els.push({ kind: 'line', role: 'ladder', x1: mid - stile, y1: y, x2: mid + stile, y2: y });
+    els.push({ kind: 'rect', role: 'sole-board', x: mid - 12, y: footY, w: 24, h: 5 });
+    els.push({ kind: 'label', role: 'label', x: mid, y: footY + 14, text: 'Sole board', anchor: 'middle' });
     if (ofRole(comps, 'ladder-gate').length) {
       const gx = groundEnd === 'left' ? x1 : x0;
       els.push({ kind: 'line', role: 'gate', x1: gx, y1: yOutsideStd, x2: gx + (groundEnd === 'left' ? 10 : -10), y2: yOutsideStd + 10 });
@@ -397,7 +504,7 @@ function buildPlan(r: CalcResult, unit: SketchUnit, insideGapMm?: number): Sketc
   let xRun = 0;
   for (let i = 0; i < g.bays.length; i++) {
     const a = X(xRun), b = X(xRun + g.bays[i] / U);
-    dim(els, a, yOutsideStd, b, yOutsideStd, fmtLen(g.bays[i], unit), hasFrontHalo ? haloD + 16 : 18, 'h');
+    dim(els, a, yOutsideStd, b, yOutsideStd, fmtLen(g.bays[i], unit), hasFrontHalo ? frontExtra - 8 : 18, 'h');
     xRun += g.bays[i] / U;
   }
 

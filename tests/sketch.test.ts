@@ -46,6 +46,12 @@ describe('2D sketches follow the engine', () => {
     expect(s.elevation.title).toMatch(/indicative|elevation/i);
     expect(s.plan.title).toMatch(/plan/i);
     expect(s.elevation.elements.some((e) => e.kind === 'label' && e.role === 'disclaimer' && /not a design drawing/i.test(e.text))).toBe(true);
+    // OWNER: ground ladder stands outside the face, leaning (not a vertical ladder in the bay)
+    const insetLadders = s.elevation.elements.filter((e) => e.role === 'ladder' && e.kind === 'line');
+    expect(insetLadders.some((e) => e.kind === 'line' && e.x1 !== e.x2)).toBe(true);
+    expect(s.elevation.elements.some((e) => e.role === 'sole-board')).toBe(true);
+    expect(s.elevation.elements.some((e) => e.kind === 'label' && /side view/i.test(e.text))).toBe(true);
+    expect(s.plan.elements.some((e) => e.role === 'sole-board')).toBe(true);
   });
 
   it('26ft three boarded lifts: hatch and ladder counts match the engine', () => {
