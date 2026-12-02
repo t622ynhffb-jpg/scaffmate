@@ -46,11 +46,11 @@ describe('2D sketches follow the engine', () => {
     expect(s.elevation.title).toMatch(/indicative|elevation/i);
     expect(s.plan.title).toMatch(/plan/i);
     // Disclaimer lives in the sketches UI chrome (badge + lead), not in the drawing.
-    // OWNER: ground ladder stands outside the face, leaning (not a vertical ladder in the bay)
-    const insetLadders = s.elevation.elements.filter((e) => e.role === 'ladder' && e.kind === 'line');
-    expect(insetLadders.some((e) => e.kind === 'line' && e.x1 !== e.x2)).toBe(true);
+    // OWNER: ground ladder on the job, leaning at 1 in 4, foot on a sole board (no side-view inset)
+    const jobLadders = s.elevation.elements.filter((e) => e.role === 'ladder' && e.kind === 'line');
+    expect(jobLadders.some((e) => e.kind === 'line' && e.x1 !== e.x2)).toBe(true);
     expect(s.elevation.elements.some((e) => e.role === 'sole-board')).toBe(true);
-    expect(s.elevation.elements.some((e) => e.kind === 'label' && /side view/i.test(e.text))).toBe(true);
+    expect(s.elevation.elements.some((e) => e.kind === 'label' && /side view/i.test(e.text))).toBe(false);
     expect(s.plan.elements.some((e) => e.role === 'sole-board')).toBe(true);
     expect(s.elevation.elements.some((e) => e.role === 'lift-label' && e.kind === 'label' && e.text === 'Lift 1')).toBe(true);
     expect(s.elevation.elements.some((e) => e.role === 'platform' && e.kind === 'line')).toBe(true);
@@ -59,7 +59,7 @@ describe('2D sketches follow the engine', () => {
     expect(s.elevation.elements.some((e) => e.kind === 'label' && e.text === 'Bay 1')).toBe(true);
     expect(s.elevation.elements.some((e) => e.role === 'tag' && e.kind === 'label' && e.text === 'G')).toBe(true);
     expect(s.elevation.summaries[0]).toMatch(/Lift 1:.*boarded/);
-    // OWNER t60: ladder drawn on the job (in the access bay), not only in the side inset
+    // OWNER t60: ladder drawn on the job in the access bay
     const posts = s.elevation.elements.filter((e): e is Extract<typeof e, { kind: 'line' }> => e.role === 'standard' && e.kind === 'line');
     const left = Math.min(...posts.map((e) => e.x1));
     const right = Math.max(...posts.map((e) => e.x1));

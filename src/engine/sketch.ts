@@ -140,7 +140,7 @@ function buildElevation(r: CalcResult, unit: SketchUnit): SketchView {
   const highM = highMm / 1000;
   const runM = g.runLengthMm / 1000;
   // Uniform scale so a 1-in-4 ladder looks like 1 in 4, height around 260px, width swipeable.
-  const scale = Math.max(24, Math.min(40, 260 / Math.max(highM, 1)));
+  const scale = Math.max(24, Math.min(48, 280 / Math.max(highM, 1)));
   const sx = scale / 1000; // SVG units per mm (uniform)
   const padL = 72, padTag = 168, padT = 30, padB = 90;
   const baseY = padT + highM * scale;
@@ -242,7 +242,6 @@ function buildElevation(r: CalcResult, unit: SketchUnit): SketchView {
     || (comps.some((c) => c.role === 'halo-rail') && !hasFrontOpening);
   const groundLadders = ladders.filter((c) => /Ground to/.test(c.reason));
   const upperLadders = ladders.filter((c) => /through the hatch/.test(c.reason));
-  const haloD = Z(P.haloDepthMm);
   const along = Z(P.ladderProjectionMm);
 
   // Opening, halo and gate on the FACE of the front elevation.
@@ -329,62 +328,6 @@ function buildElevation(r: CalcResult, unit: SketchUnit): SketchView {
     tagBox(Y(z + midOff), 'H', 'Ladder hatch · through lift');
   }
 
-  // Side-view inset: front ladder leans OUT from the face, which this elevation cannot show to scale.
-  let insetRight = right + padTag;
-  if ((hasFrontOpening || isInternal) && ladders.length) {
-    const alongU = along;
-    let inboard = 12;
-    let outboard = 24;
-    for (const lad of groundLadders) {
-      const landZ = levels[lad.position.lift ?? landingLift];
-      const run = runForRise(landZ);
-      const top = pastLanding(run, 0, 0, landZ, alongU);
-      inboard = Math.max(inboard, Math.max(0, -top.x) + 8);
-      outboard = Math.max(outboard, run + 36);
-    }
-    for (const lad of upperLadders) {
-      const to = lad.position.lift ?? 2;
-      const footZ = levels[to - 1] + midOff;
-      const landZ = levels[to];
-      const run = runForRise(landZ - footZ);
-      const top = pastLanding(0, footZ, -run, landZ, alongU);
-      inboard = Math.max(inboard, Math.max(0, -top.x) + 8);
-    }
-    const faceX = right + padTag + 20 + inboard;
-    const insetLeft = faceX - inboard;
-    els.push({ kind: 'line', role: 'dimension', x1: right + padTag, y1: Y(Hsvg), x2: right + padTag, y2: Y(0) });
-    els.push({ kind: 'label', role: 'title', x: insetLeft, y: 14, text: 'Ladder, side view', anchor: 'start' });
-    els.push({ kind: 'label', role: 'disclaimer', x: insetLeft, y: 26, text: '1 in 4 (75°)', anchor: 'start' });
-    els.push({ kind: 'line', role: 'ground', x1: insetLeft, y1: Y(0), x2: faceX + outboard, y2: Y(0) });
-    els.push({ kind: 'line', role: 'standard', x1: faceX, y1: Y(0), x2: faceX, y2: Y(Hsvg) });
-    for (let lift = 0; lift < levels.length; lift++)
-      els.push({ kind: 'line', role: 'ledger', x1: faceX - 10, y1: Y(levels[lift]), x2: faceX + 10, y2: Y(levels[lift]) });
-
-    for (const lad of groundLadders) {
-      const landZ = levels[lad.position.lift ?? landingLift];
-      const run = runForRise(landZ);
-      const footX = faceX + run;
-      const top = pastLanding(footX, 0, faceX, landZ, alongU);
-      drawLadderSole(els, Y, footX, 0);
-      drawAngledLadder(els, Y, footX, 0, top.x, top.z);
-      els.push({ kind: 'rect', role: 'halo', x: faceX, y: Y(landZ + mainOff + 6), w: Math.max(haloD, 8), h: mainOff - midOff + 12 });
-      els.push({ kind: 'label', role: 'label', x: faceX + haloD / 2, y: Y(landZ + mainOff + 14), text: 'Halo', anchor: 'middle' });
-      if (ofRole(comps, 'ladder-gate').length) {
-        els.push({ kind: 'line', role: 'gate', x1: faceX, y1: Y(landZ), x2: faceX + 8, y2: Y(landZ + midOff) });
-        els.push({ kind: 'label', role: 'label', x: faceX + 14, y: Y(landZ + midOff / 2), text: 'Gate', anchor: 'start' });
-      }
-    }
-    for (const lad of upperLadders) {
-      const to = lad.position.lift ?? 2;
-      const footZ = levels[to - 1] + midOff;
-      const landZ = levels[to];
-      const run = runForRise(landZ - footZ);
-      const top = pastLanding(faceX, footZ, faceX - run, landZ, alongU);
-      drawAngledLadder(els, Y, faceX, footZ, top.x, top.z, 6);
-    }
-    insetRight = faceX + outboard + 16;
-  }
-
   for (const t of ofRole(comps, 'tie')) {
     const x = X(t.position.xMm ?? 0);
     const z = Z(t.position.zMm ?? g.levelsMm[t.position.lift ?? 1]);
@@ -441,7 +384,7 @@ function buildElevation(r: CalcResult, unit: SketchUnit): SketchView {
   return {
     id: 'elevation',
     title: 'Front elevation (outside face)',
-    viewBox: { x: 0, y: 0, w: Math.max(padL + runM * scale + 16, insetRight + 16), h: baseY + padB },
+    viewBox: { x: 0, y: 0, w: padL + runM * scale + padTag + 16, h: baseY + padB },
     elements: els,
     counts,
     summaries: liftSummaries(g, unit),
