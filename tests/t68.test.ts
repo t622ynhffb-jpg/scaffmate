@@ -1,6 +1,7 @@
 /**
  * Owner t68 (2 Dec 2026): put all six old-app scaffold types back. Only Independent is calculated.
  * Other types must not fall back to an independent gear list.
+ * OWNER RULE CHANGE 2 Dec 2026 (t90): Tower removed from the list; saved tower jobs load as Other.
  */
 import { describe, expect, it } from 'vitest';
 import { calculate } from '../src/engine';
@@ -16,9 +17,10 @@ const filled = (over: Partial<FormState> = {}): FormState =>
     kickerMm: '200', liftHeightM: '2', boardedLifts: [1, 2, 3], ladder: 'front-left', ...over,
   });
 
-describe('six scaffold types; only Independent is calculated', () => {
-  it('lists all six types from the old app, and only Independent is calculated', () => {
-    expect(SCAFFOLD_TYPES.map((t) => t.value)).toEqual(['independent', 'staircase', 'birdcage', 'tower', 'cantilever', 'other']);
+describe('scaffold types; only Independent is calculated', () => {
+  it('lists the remaining types, and only Independent is calculated', () => {
+    // OWNER RULE CHANGE 2 Dec 2026 (t90): Tower removed from the type list.
+    expect(SCAFFOLD_TYPES.map((t) => t.value)).toEqual(['independent', 'staircase', 'birdcage', 'cantilever', 'other']);
     expect(SCAFFOLD_TYPES.filter((t) => t.calculated).map((t) => t.value)).toEqual(['independent']);
     expect(typeIsCalculated('staircase')).toBe(false);
     expect(typeIsCalculated('independent')).toBe(true);
@@ -28,14 +30,14 @@ describe('six scaffold types; only Independent is calculated', () => {
     expect(scaffoldTypeLabel('independent', true)).toBe('Independent · tube & fitting');
     expect(scaffoldTypeLabel('staircase', true)).toBe('Staircase · not calculated yet');
     expect(scaffoldTypeLabel('birdcage', true)).toBe('Birdcage · not calculated yet');
-    expect(scaffoldTypeLabel('tower', true)).toBe('Tower · not calculated yet');
+    expect(scaffoldTypeLabel('tower', true)).toBe('Other / design-specific · not calculated yet');
     expect(scaffoldTypeLabel('cantilever', true)).toBe('Cantilever · not calculated yet');
     expect(scaffoldTypeLabel('other', true)).toBe('Other / design-specific · not calculated yet');
     expect(NOT_CALCULATED_NOTE).toBe('Not calculated yet: rules needed');
   });
 
   it('does not return an Independent job input for a fully filled non-calculated type', () => {
-    for (const type of ['staircase', 'birdcage', 'tower', 'cantilever', 'other'] as const) {
+    for (const type of ['staircase', 'birdcage', 'cantilever', 'other'] as const) {
       const { input, missing, notCalculated } = toJobInput(filled({ scaffoldType: type }));
       expect(notCalculated).toBe(true);
       expect(missing).toEqual([]);

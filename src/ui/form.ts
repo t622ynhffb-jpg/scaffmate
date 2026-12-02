@@ -14,12 +14,11 @@ export const claddingLabel = (c: Cladding | undefined): string =>
   CLADDING_OPTIONS.find((o) => o.value === c)?.label ?? 'None';
 
 
-/** The six types from the owner's old app. Only Independent is calculated in this engine. */
+/** Types shown in the list. Only Independent is calculated. Tower was removed 2 Dec 2026 (owner: they don't build towers). */
 export const SCAFFOLD_TYPES = [
   { value: 'independent', label: 'Independent · tube & fitting', calculated: true },
   { value: 'staircase', label: 'Staircase · tube & fitting, measured geometry', calculated: false },
   { value: 'birdcage', label: 'Birdcage', calculated: false },
-  { value: 'tower', label: 'Tower', calculated: false },
   { value: 'cantilever', label: 'Cantilever', calculated: false },
   { value: 'other', label: 'Other / design-specific', calculated: false },
 ] as const;
@@ -40,7 +39,9 @@ export function scaffoldTypeLabel(type: string | undefined, forSelect = false): 
 
 /** Unknown types become Other, never Independent, so an old or typo type cannot silently get an independent gear list. */
 export function normalizeScaffoldType(raw: unknown): ScaffoldType {
-  if (raw === 'independent' || raw === 'staircase' || raw === 'birdcage' || raw === 'tower' || raw === 'cantilever' || raw === 'other') return raw;
+  // OWNER RULE CHANGE 2 Dec 2026 (t90): saved 'tower' jobs load as Other, never Independent, and never crash.
+  if (raw === 'tower') return 'other';
+  if (raw === 'independent' || raw === 'staircase' || raw === 'birdcage' || raw === 'cantilever' || raw === 'other') return raw;
   if (raw === undefined || raw === null || raw === '') return 'independent';
   return 'other';
 }
