@@ -227,7 +227,7 @@ export const RULES: Rule[] = [
   { id: 'X1-extras', title: 'User-selected equipment', status: 'confirmed', spec: '§24',
     text: 'Additional equipment the user ticks (including scaff steps) is listed with a tick and no quantity.' },
   { id: 'X2-loading', title: 'Loading quantities', status: 'confirmed', spec: '§24; owner t52',
-    text: 'Owner: "always to the next 0 so 15 into 20 but if it\'s on a 0 e.g. 10 round up to 15". The loading (order) quantity is shown separately and never used as the calculated count. Every gear-list line except tick-box items (scaff steps and ticked additional equipment): if the count is not a multiple of 10, round up to the next multiple of 10 (13 → 20, 15 → 20); if it is already a multiple of 10 and greater than 0, add 5 (10 → 15, 20 → 25). 0 stays 0. Never reduces a count.' },
+    text: 'Owner: "always to the next 0 so 15 into 20 but if it\'s on a 0 e.g. 10 round up to 15". The loading (order) quantity is shown separately and never used as the calculated count. Every gear-list line except tick-box items (scaff steps and ticked additional equipment) and except ladders, ladder gates and hatches (owner: those stay at the exact calculated count): if the count is not a multiple of 10, round up to the next multiple of 10 (13 → 20, 15 → 20); if it is already a multiple of 10 and greater than 0, add 5 (10 → 15, 20 → 25). 0 stays 0. Never reduces a count. Anchor ties, base plates and sole boards still round.' },
 ];
 
 export const RULE_BY_ID: Record<string, Rule> = Object.fromEntries(RULES.map((r) => [r.id, r]));

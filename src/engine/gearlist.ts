@@ -30,11 +30,17 @@ const CATEGORY_ORDER: GearLine['category'][] = ['Tubes', 'Boards', 'Fittings', '
  * Order / loading round-up (owner t52): not a multiple of 10 goes up to the next 10
  * (15 → 20); already on a 10 (and greater than 0) goes up by 5 (10 → 15). 0 stays 0.
  * Never reduces the calculated count. Tick-box lines are not rounded.
+ * Ladders, ladder gates and hatches are also left at the calculated count (owner follow-up).
  */
 export function orderRoundUp(n: number): number {
   if (n <= 0) return 0;
   if (n % 10 === 0) return n + 5;
   return Math.ceil(n / 10) * 10;
+}
+
+/** Ladders, gates and hatches keep the exact calculated count on the loading list. */
+export function skipsOrderRoundUp(line: { key: string }): boolean {
+  return line.key.startsWith('ladder-') || line.key === 'equip-ladder-gate' || line.key === 'equip-ladder-hatch';
 }
 
 export function lineFor(c: Component): { key: string; category: GearLine['category']; item: string; sizeFt?: number; sizeM?: number } {
@@ -80,7 +86,7 @@ export function buildGearList(components: Component[]): GearLine[] {
     out.push({
       ...rest,
       contributions,
-      loadingQty: orderRoundUp(line.qty),
+      loadingQty: skipsOrderRoundUp(rest) ? line.qty : orderRoundUp(line.qty),
       hasAssumption: contributions.some((c) => c.status === 'assumption'),
       ...(rest.key === 'equip-scaff-steps' || rest.key.startsWith('extra-') ? { tick: true, qty: 1, loadingQty: 1 } : {}),
     });

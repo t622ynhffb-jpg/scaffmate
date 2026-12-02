@@ -4,7 +4,7 @@
  * is written down anywhere; every check is a relation between inputs and components.
  */
 import { describe, expect, it } from 'vitest';
-import { DEFAULTS, calculate, orderRoundUp } from '../src/engine';
+import { DEFAULTS, calculate, orderRoundUp, skipsOrderRoundUp } from '../src/engine';
 import type { CalcResult, Component, Duty, JobInput, LadderPosition } from '../src/engine';
 import { ft, job, ofRole, run, standardColumns } from './helpers';
 
@@ -329,6 +329,9 @@ describe.each(JOBS.map((j, i) => [i, j] as const))('generated job %i', (_i, inpu
       if (l.tick) {
         // tick-box item (scaff steps or ticked additional equipment): one component, shown without a quantity
         expect(l.qty).toBe(1);
+      } else if (skipsOrderRoundUp(l)) {
+        // OWNER: ladders, gates and hatches stay at the calculated count
+        expect(l.loadingQty).toBe(l.qty);
       } else {
         // OWNER RULE CHANGE (t52): next 10, or +5 if already on a 10; never reduces the calculated count
         expect(l.loadingQty).toBe(orderRoundUp(l.qty));

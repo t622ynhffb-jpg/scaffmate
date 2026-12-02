@@ -3,7 +3,7 @@
  * Each assertion quotes the spec section it comes from. Quantities are the owner's,
  * the engine must reach them from the rules; nothing here is fed back into the engine.
  */
-import { RULE_BY_ID, orderRoundUp } from '../src/engine';
+import { RULE_BY_ID, orderRoundUp, skipsOrderRoundUp } from '../src/engine';
 import { describe, expect, it } from 'vitest';
 import { ft, ofRole, run, runFt, runs, sizes, standardColumns } from './helpers';
 
@@ -493,11 +493,32 @@ describe('Researched guidance rules', () => {
     expect(doubles.loadingQty).toBe(100);
     expect(r.gearList.find((l) => l.item === 'Scaff steps')!.tick).toBe(true);
     expect(r.gearList.find((l) => l.item === 'Scaff steps')!.loadingQty).toBe(1);
+    // OWNER: ladders, gates and hatches are not rounded; ties and base plates still are
+    const ladder = r.gearList.find((l) => l.key.startsWith('ladder-'))!;
+    const gate = r.gearList.find((l) => l.key === 'equip-ladder-gate')!;
+    expect(ladder.qty).toBe(1);
+    expect(ladder.loadingQty).toBe(1);
+    expect(gate.qty).toBe(1);
+    expect(gate.loadingQty).toBe(1);
+    expect(r.gearList.find((l) => l.key === 'equip-tie')!.loadingQty).toBe(10);
+    expect(r.gearList.find((l) => l.key === 'equip-base-plate')!.loadingQty).toBe(15);
     for (const l of r.gearList) {
       if (l.tick) continue;
+      if (skipsOrderRoundUp(l)) { expect(l.loadingQty).toBe(l.qty); continue; }
       expect(l.loadingQty).toBe(orderRoundUp(l.qty));
       expect(l.loadingQty).toBeGreaterThanOrEqual(l.qty);
     }
+  });
+  it('loading quantities: hatches stay at the calculated count; tubes still round (owner)', () => {
+    const r = run({ lengthMm: ft(13), lifts: 3, boardedLifts: [1, 2, 3], ladder: 'front-left' });
+    const hatch = r.gearList.find((l) => l.key === 'equip-ladder-hatch')!;
+    expect(hatch.qty).toBeGreaterThan(0);
+    expect(hatch.loadingQty).toBe(hatch.qty);
+    const ladder = r.gearList.find((l) => l.key.startsWith('ladder-'))!;
+    expect(ladder.loadingQty).toBe(ladder.qty);
+    expect(r.gearList.find((l) => l.key === 'equip-ladder-gate')!.loadingQty).toBe(
+      r.gearList.find((l) => l.key === 'equip-ladder-gate')!.qty,
+    );
   });
 
 });
