@@ -7,6 +7,8 @@ export interface LiftLadder {
   on: boolean;
   end: 'left' | 'right';
   access?: LiftAccess;
+  /** True once the user picks an end. Until then the end follows the opposite of the ladder below (owner t67). */
+  endManual?: boolean;
 }
 
 export function liftAccessValue(ll: LiftLadder): string {
@@ -186,18 +188,45 @@ export function upperLadderLifts(f: FormState): number[] {
   return boarded.slice(1);
 }
 
-/** Default end for a lift's ladder: alternating, the first one at the far end from the ground ladder (the existing rule). */
+export const oppositeEnd = (end: 'left' | 'right'): 'left' | 'right' => (end === 'left' ? 'right' : 'left');
+
+/** True if this saved choice should keep its end when the ladder below changes. */
+export function endIsManual(saved: LiftLadder | undefined): boolean {
+  return !!saved && saved.endManual !== false && (saved.end === 'left' || saved.end === 'right');
+}
+
+/** End of the nearest ladder below this lift (ground ladder or the next lift down that has a ladder on). */
+export function nearestLadderEndBelow(f: FormState, lift: number): 'left' | 'right' | undefined {
+  const landing = landingOf(f);
+  const cap = Math.max(0, Math.floor(num(f.lifts) || 0));
+  const below = [...new Set(f.boardedLifts)].filter((l) => l < lift && l <= cap).sort((a, b) => b - a);
+  for (const l of below) {
+    if (l === landing) {
+      if (f.ladder && f.ladder !== 'none') return groundEndOf(f.ladder);
+      continue;
+    }
+    const saved = f.liftLadders[String(l)];
+    if (saved && saved.on === false) continue;
+    if (endIsManual(saved)) return saved!.end;
+    const ended = defaultHatchEnd(f, l);
+    if (ended) return ended;
+  }
+  if (f.ladder && f.ladder !== 'none') return groundEndOf(f.ladder);
+  return undefined;
+}
+
+/** Default end: the opposite end from the nearest ladder below (owner t67). */
 export function defaultHatchEnd(f: FormState, lift: number): 'left' | 'right' {
-  const k = upperLadderLifts(f).indexOf(lift);
-  const g = groundEndOf(f.ladder);
-  const far = g === 'left' ? 'right' : 'left';
-  return k % 2 === 0 ? far : g;
+  const below = nearestLadderEndBelow(f, lift);
+  return below ? oppositeEnd(below) : 'right';
 }
 
 export function liftLadderOf(f: FormState, lift: number): LiftLadder {
   const saved = f.liftLadders[String(lift)];
   const access: LiftAccess = saved?.access === 'front' || saved?.access === 'stop-end' ? saved.access : 'internal';
-  return { on: saved ? saved.on !== false : true, end: saved?.end === 'left' || saved?.end === 'right' ? saved.end : defaultHatchEnd(f, lift), access };
+  const on = saved ? saved.on !== false : true;
+  const end = endIsManual(saved) ? saved!.end : defaultHatchEnd(f, lift);
+  return { on, end, access, ...(saved?.endManual ? { endManual: true } : {}) };
 }
 
 export function toJobInput(f: FormState): { input?: JobInput; missing: string[] } {

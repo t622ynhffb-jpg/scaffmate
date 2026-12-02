@@ -896,6 +896,11 @@ export function calculate(input: JobInput, overrides: Partial<Params> = {}): Cal
       const how = accTo.kind === 'internal' ? 'through the hatch' : accTo.kind === 'front' ? `to the front gate (${accTo.end} end)` : `to the ${accTo.end} stop-end gate`;
       add({ kind: 'equipment', role: 'ladder', stockM: mm, position: { lift: to, end: accTo.end }, ruleId: 'A6-ladders',
         reason: `Lift ${from} to lift ${to} ${how} (${fmtM(r)} rise ÷ sin ${P.ladderAngleDeg}° + ${fmtM(P.ladderProjectionMm)}) = ${fmtM(rq)} → ${mm}m ladder.` });
+      // Owner t67: ladders should ideally go at the opposite end to the one below. Same end is allowed, with an info note, not an error.
+      const belowLift = [...Object.keys(accessAt).map(Number), landing].filter((l) => l < to && accessAt[l]).sort((a, b) => b - a)[0];
+      const below = belowLift !== undefined ? accessAt[belowLift] : accessAt[landing];
+      if (below && below.end === accTo.end)
+        flag({ level: 'info', ruleId: 'A6-ladders', message: `Lift ${to} ladder is at the same end as the one below. Ideally use the opposite end.` });
       if (accTo.kind !== 'internal') {
         add({ kind: 'equipment', role: 'ladder-gate', position: { lift: to, end: accTo.end }, ruleId: 'A2-gate',
           reason: `One gate at the ${accTo.kind === 'front' ? 'front' : 'stop-end'} ladder access on lift ${to}.` });

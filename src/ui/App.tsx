@@ -314,8 +314,20 @@ export function App() {
   const gapMm = Number(form.insideGapMm);
   const gapOver = form.insideGapMm.trim() !== '' && Number.isFinite(gapMm) && gapMm > 225;
   const landing = landingOf(form);
-  const setLiftLadder = (lift: number, patch: Partial<{ on: boolean; end: 'left' | 'right' }>) =>
-    set('liftLadders', { ...form.liftLadders, [String(lift)]: { ...liftLadderOf(form, lift), ...patch } });
+  const setLiftLadder = (lift: number, patch: Partial<{ on: boolean; end: 'left' | 'right'; access: 'front' | 'stop-end' | 'internal' }>) => {
+    setForm((f) => {
+      const cur = liftLadderOf(f, lift);
+      const userSetEnd = patch.end !== undefined;
+      const next = {
+        on: patch.on ?? cur.on,
+        access: patch.access ?? cur.access,
+        end: userSetEnd ? patch.end! : cur.end,
+        endManual: userSetEnd ? true : f.liftLadders[String(lift)]?.endManual === true,
+      };
+      return { ...f, liftLadders: { ...f.liftLadders, [String(lift)]: next } };
+    });
+    setSavedAt('');
+  };
   const links = mapLinks(form.address);
   const hasAddress = form.address.trim() !== '';
   const onDrawing = async (file: File | undefined) => {
@@ -615,7 +627,7 @@ export function App() {
                   })}
                 </ul>
               )}
-              <p className="help">The ground ladder lands on the first boarded lift. From the front or a stop end you get a gate and halo; through the lift you get a hatch. The same applies to ladders higher up. Gates and hatches are counted for you. Only the ground ladder gets a support tube.</p>
+              <p className="help">The ground ladder lands on the first boarded lift. From the front or a stop end you get a gate and halo; through the lift you get a hatch. A ladder higher up starts at the opposite end from the one below; you can change it. Gates and hatches are counted for you. Only the ground ladder gets a support tube.</p>
             </section>
 
             <section id="braces">
