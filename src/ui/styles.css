@@ -217,43 +217,89 @@ details.sub[open] > summary, details.mini-card[open] > summary { margin-bottom: 
 /* 2D sketches */
 .sketches-panel { display: none; }
 .sketches-panel.on-screen { display: block; }
-.sketches { display: grid; gap: 16px; }
+.sketches { display: grid; gap: 10px; }
+.sketch-hazard { height: 4px; margin: 0 -2px; border-radius: var(--radius) var(--radius) 0 0; }
+.sketch-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.sketch-badge {
+  border-radius: var(--radius);
+  background: var(--accent);
+  color: var(--accent-fg);
+  padding: 4px 8px;
+  font: 700 10px var(--mono);
+  text-transform: uppercase;
+}
+.sketch-zoom { margin-left: auto; display: flex; align-items: center; gap: 4px; }
+.sketch-zoom-btn, .sketch-zoom-reset {
+  display: grid; place-items: center;
+  min-height: 36px; min-width: 36px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--card);
+  font: 600 16px var(--mono);
+  cursor: pointer;
+}
+.sketch-zoom-reset { min-width: auto; padding: 0 8px; font: 600 10px var(--sans); text-transform: uppercase; }
+.sketch-zoom-btn:disabled { opacity: .4; cursor: default; }
+.sketch-zoom-value { min-width: 44px; text-align: center; font: 10px var(--mono); color: var(--muted-fg); }
 .sketch-lead { margin: 0; font-size: 12px; color: var(--muted-fg); }
-.sketch-sheet { margin: 0; }
+.sketch-pan-hint { margin: 0; font-size: 10px; color: var(--muted-fg); }
+.sketch-legend { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 10px; color: var(--muted-fg); }
+.sketch-legend-item { display: inline-flex; align-items: center; gap: 6px; }
+.sketch-legend-item i { display: inline-block; flex: none; }
+.lg-standard { width: 2px; height: 12px; background: var(--ink); }
+.lg-ledger { width: 16px; height: 0; border-top: 2px solid var(--ink); }
+.lg-deck { width: 16px; height: 8px; border-top: 2px solid var(--accent); border-bottom: 2px solid var(--accent); }
+.lg-transom { width: 8px; height: 8px; border-radius: 50%; background: var(--ink); }
+.lg-brace { width: 16px; height: 0; border-top: 2px dashed var(--accent); }
+.lg-ladder { width: 16px; height: 0; border-top: 2px solid var(--primary); }
+.sketch-sheet { margin: 0; display: grid; gap: 8px; }
+.sketch-view-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.sketch-view-title { margin: 0; font: 600 11px var(--sans); text-transform: uppercase; letter-spacing: .04em; color: var(--muted-fg); }
 .sketch-frame {
   overflow: auto;
   -webkit-overflow-scrolling: touch;
   touch-action: pan-x pan-y pinch-zoom;
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  background: var(--card);
+  background: hsl(210 14% 96%);
   max-height: min(70vh, 640px);
 }
-.sketch-svg { display: block; width: 100%; height: auto; overflow: visible; background: var(--card); }
-.sketch-svg .sk-bg { fill: var(--card); stroke: none; }
+.sketch-svg { display: block; width: auto; height: auto; max-width: none; overflow: visible; background: transparent; }
+.sketch-svg .sk-bg { fill: hsl(210 14% 96%); stroke: none; }
 .sketch-svg .sk { vector-effect: non-scaling-stroke; }
 .sketch-svg line.sk, .sketch-svg polyline.sk { fill: none; stroke: var(--ink); stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
-.sketch-svg .sk-standard { stroke-width: 2.2; }
-.sketch-svg .sk-ledger, .sketch-svg .sk-boxed-handrail { stroke-width: 1.6; }
-.sketch-svg .sk-handrail, .sketch-svg .sk-intermediate-handrail, .sketch-svg .sk-inside-rail { stroke-width: 1.3; }
+.sketch-svg .sk-standard { stroke-width: 3; }
+.sketch-svg .sk-ledger, .sketch-svg .sk-boxed-handrail { stroke-width: 2.25; }
+.sketch-svg .sk-handrail, .sketch-svg .sk-intermediate-handrail, .sketch-svg .sk-inside-rail { stroke-width: 1.8; stroke: var(--muted-fg); }
 .sketch-svg .sk-toe-board { stroke-width: 3; }
-.sketch-svg .sk-sway-brace { stroke: var(--ink); stroke-dasharray: 6 3; }
+.sketch-svg line.sk-sway-brace { stroke: var(--accent); stroke-width: 2; stroke-dasharray: 2 4; opacity: .9; }
 .sketch-svg .sk-ledger-brace { stroke: var(--muted-fg); stroke-dasharray: 4 3; }
-.sketch-svg .sk-ground { stroke-width: 2; }
+.sketch-svg .sk-ground { stroke-width: 2; stroke: var(--muted-fg); }
 .sketch-svg .sk-building { stroke: var(--muted-fg); stroke-dasharray: 8 5; }
 .sketch-svg .sk-stop-end { stroke-width: 1.8; }
 .sketch-svg .sk-ladder, .sketch-svg .sk-halo, .sketch-svg .sk-gate { stroke: var(--primary); stroke-width: 1.6; }
 .sketch-svg rect.sk-halo, .sketch-svg rect.sk-hatch { fill: hsl(43 96% 52% / .18); stroke: var(--primary); stroke-width: 1.4; }
+.sketch-svg rect.sk-tag { fill: none; stroke: var(--accent); stroke-width: 1.5; }
+.sketch-svg text.sk-tag { fill: var(--ink); font: 700 10px var(--sans); stroke: none; }
 .sketch-svg rect.sk-sole-board { fill: hsl(30 30% 70%); stroke: var(--ink); stroke-width: 0.8; }
+.sketch-svg polygon.sk-base-plate { fill: hsl(215 10% 45%); stroke: none; }
 .sketch-svg rect.sk-base-plate, .sketch-svg circle.sk-base-plate { fill: hsl(215 10% 55%); stroke: var(--ink); stroke-width: 0.7; }
 .sketch-svg circle.sk-standard { fill: var(--ink); stroke: var(--ink); }
-.sketch-svg rect.sk-platform { fill: hsl(210 14% 88%); stroke: hsl(212 14% 74%); stroke-width: 0.8; }
+.sketch-svg circle.sk-transom { fill: var(--ink); stroke: none; }
+.sketch-svg line.sk-platform { stroke: var(--accent); stroke-width: 2.5; fill: none; }
+.sketch-svg rect.sk-platform { fill: hsl(43 96% 52% / .16); stroke: hsl(43 80% 42% / .5); stroke-width: 0.8; }
+.sketch-svg line.sk-span { stroke: var(--accent); stroke-width: 1.5; fill: none; }
 .sketch-svg .sk-tie { fill: var(--accent); stroke: var(--ink); stroke-width: 1; }
 .sketch-svg .sk-dimension { stroke: var(--muted-fg); stroke-width: 0.9; fill: none; }
-.sketch-svg text.sk { fill: var(--muted-fg); font: 11px var(--mono); stroke: none; vector-effect: none; }
-.sketch-svg text.sk-title { fill: var(--ink); font: 700 16px var(--display); text-transform: uppercase; letter-spacing: .03em; }
+.sketch-svg text.sk { fill: var(--muted-fg); font: 10px var(--sans); stroke: none; vector-effect: none; }
+.sketch-svg text.sk-title { fill: var(--ink); font: 700 12px var(--display); text-transform: uppercase; letter-spacing: .03em; }
 .sketch-svg text.sk-disclaimer { fill: var(--muted-fg); font: 9px var(--sans); }
-.sketch-svg text.sk-label { font: 10px var(--mono); fill: var(--muted-fg); }
+.sketch-svg text.sk-label { font: 9px var(--sans); fill: var(--muted-fg); }
+.sketch-svg text.sk-lift-label { fill: var(--ink); font: 600 10px var(--sans); stroke: none; }
+.sketch-svg text.sk-dimension { fill: var(--muted-fg); font: 10px var(--sans); }
+.sketch-lift-summary { display: grid; gap: 4px; grid-template-columns: 1fr; }
+@media (min-width: 560px) { .sketch-lift-summary { grid-template-columns: 1fr 1fr; } }
+.sketch-summary-item { margin: 0; border: 1px solid var(--border); border-radius: var(--radius); background: var(--card); padding: 4px 8px; font-size: 11px; }
 
 @media print {
   @page { margin: 12mm; }
@@ -266,5 +312,7 @@ details.sub[open] > summary, details.mini-card[open] > summary { margin-bottom: 
   .sketches-panel { display: block !important; break-before: page; }
   .sketch-sheet { break-inside: avoid; margin: 8mm 0; }
   .sketch-frame { overflow: visible; max-height: none; border-color: #ccc; }
+  .sketch-svg { width: 100% !important; height: auto !important; }
   .sketch-svg .sk-bg { fill: #fff; }
+  .sketch-zoom, .sketch-pan-hint { display: none; }
 }

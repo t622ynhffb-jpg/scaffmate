@@ -45,13 +45,32 @@ describe('2D sketches follow the engine', () => {
     expect(s.elevation.counts.hatches).toBe(0);
     expect(s.elevation.title).toMatch(/indicative|elevation/i);
     expect(s.plan.title).toMatch(/plan/i);
-    expect(s.elevation.elements.some((e) => e.kind === 'label' && e.role === 'disclaimer' && /not a design drawing/i.test(e.text))).toBe(true);
+    // Disclaimer lives in the sketches UI chrome (badge + lead), not in the drawing.
     // OWNER: ground ladder stands outside the face, leaning (not a vertical ladder in the bay)
     const insetLadders = s.elevation.elements.filter((e) => e.role === 'ladder' && e.kind === 'line');
     expect(insetLadders.some((e) => e.kind === 'line' && e.x1 !== e.x2)).toBe(true);
     expect(s.elevation.elements.some((e) => e.role === 'sole-board')).toBe(true);
     expect(s.elevation.elements.some((e) => e.kind === 'label' && /side view/i.test(e.text))).toBe(true);
     expect(s.plan.elements.some((e) => e.role === 'sole-board')).toBe(true);
+    expect(s.elevation.elements.some((e) => e.role === 'lift-label' && e.kind === 'label' && e.text === 'Lift 1')).toBe(true);
+    expect(s.elevation.elements.some((e) => e.role === 'platform' && e.kind === 'line')).toBe(true);
+    expect(s.elevation.elements.some((e) => e.role === 'transom' && e.kind === 'circle')).toBe(true);
+    expect(s.elevation.elements.some((e) => e.role === 'span')).toBe(true);
+    expect(s.elevation.elements.some((e) => e.kind === 'label' && e.text === 'Bay 1')).toBe(true);
+    expect(s.elevation.elements.some((e) => e.role === 'tag' && e.kind === 'label' && e.text === 'G')).toBe(true);
+    expect(s.elevation.summaries[0]).toMatch(/Lift 1:.*boarded/);
+    // OWNER t60: ladder drawn on the job (in the access bay), not only in the side inset
+    const posts = s.elevation.elements.filter((e): e is Extract<typeof e, { kind: 'line' }> => e.role === 'standard' && e.kind === 'line');
+    const left = Math.min(...posts.map((e) => e.x1));
+    const right = Math.max(...posts.map((e) => e.x1));
+    const onJob = s.elevation.elements.filter((e): e is Extract<typeof e, { kind: 'line' }> =>
+      e.role === 'ladder' && e.kind === 'line' && e.x1 !== e.x2 && Math.min(e.x1, e.x2) < right && Math.max(e.x1, e.x2) > left);
+    expect(onJob.length).toBeGreaterThan(0);
+    // handrail stops short at the gate opening (does not span the full run)
+    const handrails = s.elevation.elements.filter((e): e is Extract<typeof e, { kind: 'line' }> =>
+      e.kind === 'line' && (e.role === 'handrail' || e.role === 'intermediate-handrail'));
+    expect(handrails.length).toBeGreaterThan(0);
+    expect(handrails.every((e) => Math.abs(e.x2 - e.x1) < right - left - 1)).toBe(true);
   });
 
   it('26ft three boarded lifts: hatch and ladder counts match the engine', () => {
@@ -63,6 +82,10 @@ describe('2D sketches follow the engine', () => {
     expect(s.elevation.counts.hatches).toBe(ofRole(r, 'ladder-hatch').length);
     expect(s.elevation.counts.hatches).toBeGreaterThan(0);
     expect(s.plan.elements.filter((e) => e.role === 'hatch' && e.kind === 'rect').length).toBe(s.plan.counts.hatches);
+    expect(s.elevation.elements.filter((e) => e.role === 'hatch' && e.kind === 'rect').length).toBe(s.elevation.counts.hatches);
+    expect(s.elevation.elements.some((e) => e.role === 'tag' && e.kind === 'label' && e.text === 'H')).toBe(true);
+    expect(s.elevation.elements.some((e) => e.role === 'tag' && e.kind === 'label' && e.text === 'G')).toBe(true);
+    expect(s.elevation.summaries).toHaveLength(3);
   });
 
   it('stop-end and internal ladders, and a gap with inside rails, still match engine counts', () => {
