@@ -1,6 +1,38 @@
 import type { BoardedBraceChoice, Duty, JobInput, LadderPosition, LiftAccess, UnboardedBraceChoice } from '../engine';
 
+
 export type LengthUnit = 'ft' | 'm';
+
+/** The six types from the owner's old app. Only Independent is calculated in this engine. */
+export const SCAFFOLD_TYPES = [
+  { value: 'independent', label: 'Independent · tube & fitting', calculated: true },
+  { value: 'staircase', label: 'Staircase · tube & fitting, measured geometry', calculated: false },
+  { value: 'birdcage', label: 'Birdcage', calculated: false },
+  { value: 'tower', label: 'Tower', calculated: false },
+  { value: 'cantilever', label: 'Cantilever', calculated: false },
+  { value: 'other', label: 'Other / design-specific', calculated: false },
+] as const;
+export type ScaffoldType = typeof SCAFFOLD_TYPES[number]['value'];
+
+export const typeIsCalculated = (type: string | undefined): type is 'independent' => type === 'independent';
+
+export const NOT_CALCULATED_NOTE = 'Not calculated yet: rules needed';
+
+export function scaffoldTypeLabel(type: string | undefined, forSelect = false): string {
+  const t = SCAFFOLD_TYPES.find((o) => o.value === type);
+  if (!t) return forSelect ? 'Other / design-specific · not calculated yet' : 'Other / design-specific';
+  if (t.calculated) return t.label;
+  // Select labels stay short so they fit on a phone: "Birdcage · not calculated yet".
+  const short = t.value === 'staircase' ? 'Staircase' : t.label;
+  return forSelect ? `${short} · not calculated yet` : t.label;
+}
+
+/** Unknown types become Other, never Independent, so an old or typo type cannot silently get an independent gear list. */
+export function normalizeScaffoldType(raw: unknown): ScaffoldType {
+  if (raw === 'independent' || raw === 'staircase' || raw === 'birdcage' || raw === 'tower' || raw === 'cantilever' || raw === 'other') return raw;
+  if (raw === undefined || raw === null || raw === '') return 'independent';
+  return 'other';
+}
 
 /** One lift's ladder choice above the landing. access is front or stop-end (a gate) or through the lift (a hatch). */
 export interface LiftLadder {
@@ -44,7 +76,7 @@ export interface FormState {
   reference: string;
   address: string;
   drawing: Drawing | null;
-  scaffoldType: 'independent';
+  scaffoldType: ScaffoldType;
   duty: Duty | '';
   lengthMm: string;
   lengthUnit: LengthUnit;
@@ -151,6 +183,7 @@ export function normalizeForm(raw: unknown): FormState {
   return {
     ...base,
     ...rest,
+    scaffoldType: normalizeScaffoldType(f.scaffoldType),
     lengthMm,
     lengthUnit: unit,
     // Old saved jobs had no lift height default: keep theirs, blank stays blank so nothing changes behind their back.
@@ -229,8 +262,10 @@ export function liftLadderOf(f: FormState, lift: number): LiftLadder {
   return { on, end, access, ...(saved?.endManual ? { endManual: true } : {}) };
 }
 
-export function toJobInput(f: FormState): { input?: JobInput; missing: string[] } {
+export function toJobInput(f: FormState): { input?: JobInput; missing: string[]; notCalculated?: boolean } {
   const missing: string[] = [];
+  // Never fall back to an Independent takeoff for another type (owner t68).
+  if (!typeIsCalculated(f.scaffoldType)) return { missing: [], notCalculated: true };
   const need = (v: string, name: string) => {
     if (v.trim() === '' || !Number.isFinite(num(v))) missing.push(name);
   };

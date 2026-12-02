@@ -1,5 +1,5 @@
 import type { CalcResult } from '../engine';
-import { fromMm, mapLinks, type FormState } from './form';
+import { fromMm, mapLinks, NOT_CALCULATED_NOTE, scaffoldTypeLabel, typeIsCalculated, type FormState } from './form';
 
 const DUTY: Record<string, string> = { 'very-light': 'Very light duty', light: 'Light duty', general: 'General purpose', heavy: 'Heavy duty' };
 
@@ -7,9 +7,15 @@ const DUTY: Record<string, string> = { 'very-light': 'Very light duty', light: '
 export function jobShareText(form: FormState, result: CalcResult | undefined, loading: boolean): string {
   const u = form.lengthUnit;
   const out: string[] = [`*Scaffmate job: ${form.jobName || 'Untitled job'}*`];
+  out.push(`Type: ${scaffoldTypeLabel(form.scaffoldType)}`);
   if (form.address.trim()) {
     out.push(`Site: ${form.address.replace(/\s*\n\s*/g, ', ').trim()}`);
     out.push(`Map: ${mapLinks(form.address).google}`);
+  }
+  if (!typeIsCalculated(form.scaffoldType)) {
+    out.push('', NOT_CALCULATED_NOTE);
+    out.push('', 'Estimate only. Not a design and not TG20 or SG4 compliance.');
+    return out.join('\n');
   }
   const bits: string[] = [];
   if (form.duty) bits.push(DUTY[form.duty]);

@@ -7,8 +7,8 @@ import { useMemo, useState, type ReactNode } from 'react';
 import { RULE_BY_ID, SOURCES, calculate } from '../engine';
 import type { CalcResult, GearLine, RuleStatus } from '../engine';
 import {
-  EXTRA_ITEMS, RECOMMENDED_LIFT_M, blankForm, fromMm, landingOf, liftAccessValue, liftLadderOf, mapLinks, mmString, normalizeForm, parseLiftAccess, switchUnit, taughtSetup,
-  toJobInput, toMm, whatsappUrl, type Drawing, type FormState, type LengthUnit,
+  EXTRA_ITEMS, NOT_CALCULATED_NOTE, RECOMMENDED_LIFT_M, SCAFFOLD_TYPES, blankForm, fromMm, landingOf, liftAccessValue, liftLadderOf, mapLinks, mmString, normalizeForm, parseLiftAccess, scaffoldTypeLabel, switchUnit, taughtSetup,
+  toJobInput, toMm, typeIsCalculated, whatsappUrl, type Drawing, type FormState, type LengthUnit, type ScaffoldType,
 } from './form';
 import { jobShareText } from './share';
 import { loadJobs, saveJobs, type SavedJob } from './storage';
@@ -229,16 +229,23 @@ function TubeGrid({ result, loading }: { result: CalcResult; loading: boolean })
   );
 }
 
-function toCsv(form: FormState, result: CalcResult, loading: boolean) {
+function toCsv(form: FormState, result: CalcResult | undefined, loading: boolean) {
   const esc = (v: string | number) => `"${String(v).replace(/"/g, '""')}"`;
   const rows: (string | number)[][] = [
-    ['Scaffmate gear list'], ['Job', form.jobName], ['Reference', form.reference ?? ''], ['Customer', form.customer], ['Address', form.address],
-    [DISCLAIMER], [],
-    ['Category', 'Item', 'Quantity', ...(loading ? ['Loading quantity'] : [])],
-    ...result.gearList.map((l) => [l.category, l.item, l.tick ? 'Yes' : l.qty, ...(loading ? [l.tick ? 'Yes' : l.loadingQty] : [])]),
-    [], ['Check before loading'],
-    ...result.flags.filter((f) => f.level !== 'info').map((f) => [f.level, f.message]),
+    ['Scaffmate gear list'], ['Job', form.jobName], ['Scaffold type', scaffoldTypeLabel(form.scaffoldType)],
+    ['Reference', form.reference ?? ''], ['Customer', form.customer], ['Address', form.address],
+    [DISCLAIMER],
   ];
+  if (!typeIsCalculated(form.scaffoldType)) {
+    rows.push([], [NOT_CALCULATED_NOTE]);
+    return rows.map((r) => r.map(esc).join(',')).join('\r\n');
+  }
+  if (result?.ok) {
+    rows.push([], ['Category', 'Item', 'Quantity', ...(loading ? ['Loading quantity'] : [])],
+      ...result.gearList.map((l) => [l.category, l.item, l.tick ? 'Yes' : l.qty, ...(loading ? [l.tick ? 'Yes' : l.loadingQty] : [])]),
+      [], ['Check before loading'],
+      ...result.flags.filter((f) => f.level !== 'info').map((f) => [f.level, f.message]));
+  }
   return rows.map((r) => r.map(esc).join(',')).join('\r\n');
 }
 
@@ -354,8 +361,9 @@ export function App() {
     persist(jobs.filter((j) => j.id !== currentId));
     newJob();
   };
+  const canExport = !typeIsCalculated(form.scaffoldType) || !!result?.ok;
   const exportCsv = () => {
-    if (!result?.ok) return;
+    if (!canExport) return;
     const blob = new Blob([toCsv(form, result, loading)], { type: 'text/csv' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
@@ -381,8 +389,8 @@ export function App() {
           <span className="save-status"><span className={cx('dot', savedAt ? 'ok' : 'idle')} />{savedAt ? `Saved in this browser ${savedAt}` : currentId ? 'Unsaved changes' : 'Not saved yet'}</span>
           <div className="mast-actions">
             <button className="hbtn" onClick={newJob} title="New job">{I.reset}<span className="hide-sm">New job</span></button>
-            <button className="hbtn" onClick={exportCsv} disabled={!result?.ok}>{I.download}CSV</button>
-            <button className="hbtn primary" onClick={() => { setScreen('estimate'); setOutTab('loadout'); setTimeout(() => window.print(), 50); }} disabled={!result?.ok}>{I.print}Print / PDF</button>
+            <button className="hbtn" onClick={exportCsv} disabled={!canExport}>{I.download}CSV</button>
+            <button className="hbtn primary" onClick={() => { setScreen('estimate'); setOutTab('loadout'); setTimeout(() => window.print(), 50); }} disabled={!canExport}>{I.print}Print / PDF</button>
           </div>
         </div>
       </header>
@@ -450,7 +458,7 @@ export function App() {
             <button className="btn dark" onClick={save}>{I.save}Save job</button>
             <a className="btn whatsapp" href={whatsappUrl(jobShareText(form, result, loading))} target="_blank" rel="noreferrer">{I.share}Share on WhatsApp</a>
           </div>
-          <p className="help">{savedAt ? `Saved in this browser at ${savedAt}.` : 'Saves in this browser on this phone.'} WhatsApp sends the job, the address and the gear list as text{result?.ok ? '' : ' (the gear list appears once page 2 is filled in)'}.</p>
+          <p className="help">{savedAt ? `Saved in this browser at ${savedAt}.` : 'Saves in this browser on this phone.'} WhatsApp sends the job, the address and {typeIsCalculated(form.scaffoldType) ? (result?.ok ? 'the gear list as text' : 'the gear list as text (once page 2 is filled in)') : 'the type, with a note that it is not calculated yet'}.</p>
 
           <details className="sub more-details">
             <summary>More job details</summary>
@@ -471,11 +479,16 @@ export function App() {
             <section>
               <SectionHead index="01" title="Type & duty" />
               <div className="stack">
-                <Field label="Scaffolding type" help="Independent tube & fitting, straight run. Towers, birdcages and loading bays come later.">
-                  <select aria-label="Scaffold type" value={form.scaffoldType} onChange={() => set('scaffoldType', 'independent')}>
-                    <option value="independent">Independent · tube &amp; fitting</option>
+                <Field label="Scaffolding type" help={typeIsCalculated(form.scaffoldType) ? 'Independent tube & fitting, straight run.' : undefined}>
+                  <select aria-label="Scaffold type" value={form.scaffoldType} onChange={(e) => set('scaffoldType', e.target.value as ScaffoldType)}>
+                    {SCAFFOLD_TYPES.map((t) => (
+                      <option key={t.value} value={t.value}>{scaffoldTypeLabel(t.value, true)}</option>
+                    ))}
                   </select>
                 </Field>
+                {!typeIsCalculated(form.scaffoldType) && (
+                  <p className="not-calculated" role="status" data-testid="not-calculated">{NOT_CALCULATED_NOTE}</p>
+                )}
                 <Field label="Load duty"
                   help={form.duty === 'light' || form.duty === 'very-light' ? '2.4m bays only with no more than one inside board, up to 10m, not sheeted; otherwise 2.0m (your rule).' : form.duty === 'heavy' ? '1.8m bays, board transoms no more than 0.9m apart.' : form.duty === 'general' ? '2.0m bays.' : 'Choose the duty: it sets the longest bay.'}>
                   <select aria-label="Duty" value={form.duty} onChange={(e) => set('duty', e.target.value as FormState['duty'])}>
@@ -692,25 +705,34 @@ export function App() {
                   {showSketches ? 'Hide sketches' : 'View sketches'}
                 </button>
               } />
-              {!input && <p className="help">Fill in the job to see the elevation and plan.</p>}
-              {showSketches && result?.ok && (
-                <Sketches result={result} opts={{ unit: form.lengthUnit, insideGapMm: form.insideGapMm.trim() ? Number(form.insideGapMm) : undefined }} />
+              {typeIsCalculated(form.scaffoldType) ? (
+                <>
+                  {!input && <p className="help">Fill in the job to see the elevation and plan.</p>}
+                  {showSketches && result?.ok && (
+                    <Sketches result={result} opts={{ unit: form.lengthUnit, insideGapMm: form.insideGapMm.trim() ? Number(form.insideGapMm) : undefined }} />
+                  )}
+                  {showSketches && result && !result.ok && <p className="help">Fix the items flagged above to see the sketches.</p>}
+                </>
+              ) : (
+                <p className="not-calculated" role="status">{NOT_CALCULATED_NOTE}</p>
               )}
-              {showSketches && result && !result.ok && <p className="help">Fix the items flagged above to see the sketches.</p>}
             </section>
           </aside>
 
           <div className="results" aria-label="Gear list output">
             <div className="job-title">
               <h1>{form.jobName || 'Untitled job'}</h1>
-              <p className="mono-note">{[form.reference, form.customer].filter(Boolean).join(' · ') || 'No reference or customer yet'}</p>
+              <p className="mono-note">{[scaffoldTypeLabel(form.scaffoldType), form.reference, form.customer].filter(Boolean).join(' · ')}</p>
               {form.address && <p className="site"><strong>Site:</strong> {form.address}</p>}
             </div>
 
-            {!input && <p className="empty grid-paper"><span className="hazard bar" />Fill in {missing.join(', ')} to see the loadout.</p>}
+            {!typeIsCalculated(form.scaffoldType) && (
+              <p className="empty grid-paper not-calculated" role="status" data-testid="not-calculated-results"><span className="hazard bar" />{NOT_CALCULATED_NOTE}</p>
+            )}
+            {typeIsCalculated(form.scaffoldType) && !input && <p className="empty grid-paper"><span className="hazard bar" />Fill in {missing.join(', ')} to see the loadout.</p>}
             {result && !result.ok && <ul className="errors">{result.errors.map((e) => <li key={e}>{e}</li>)}</ul>}
 
-            {result?.ok && g && (
+            {typeIsCalculated(form.scaffoldType) && result?.ok && g && (
               <>
                 <div className="stats">
                   <div><span className="stat-l">Bays</span><span className="stat-v">{g.bays.length}</span></div>

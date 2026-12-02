@@ -341,3 +341,7 @@ details.sub[open] > summary, details.mini-card[open] > summary { margin-bottom: 
 .ladder-row .lift-name { font-weight: 700; }
 a.btn:not(.whatsapp):not(.dark):not(.primary) { color: var(--fg); }
 .job-sketches, #job-sketches { margin-top: 8px; }
+
+.not-calculated { margin: 0; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--card); font-weight: 600; }
+
+.empty.not-calculated { text-transform: none; font-size: 16px; }
