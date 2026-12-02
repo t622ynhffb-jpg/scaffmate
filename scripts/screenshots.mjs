@@ -56,6 +56,20 @@ try {
     } else {
       await page.locator('.results').screenshot({ path: `${OUT}/26ft-one-lift-mobile.png` });
       await top(page); await page.screenshot({ path: `${OUT}/26ft-one-lift-full-mobile.png`, fullPage: true });
+      await page.getByRole('button', { name: 'Sketches' }).click();
+      await page.locator('[data-sketch="elevation"]').scrollIntoViewIfNeeded();
+      await page.evaluate(() => { for (const sel of ['.masthead', '.workflow', '.disclaimer']) { const n = document.querySelector(sel); if (n) n.style.display = 'none'; } });
+      await page.locator('[data-sketch="elevation"]').screenshot({ path: `${OUT}/26ft-one-lift-elevation-mobile.png` });
+      await page.locator('[data-sketch="plan"]').screenshot({ path: `${OUT}/26ft-one-lift-plan-mobile.png` });
+      await page.evaluate(() => { for (const sel of ['.masthead', '.workflow', '.disclaimer']) { const n = document.querySelector(sel); if (n) n.style.display = ''; } });
+
+      await fillJob(page, { name: '26ft three-lift', customer: 'Example', address: 'Test street', lengthFt: 26, lifts: 3 });
+      await page.getByRole('button', { name: 'Sketches' }).click();
+      await page.locator('[data-sketch="elevation"]').scrollIntoViewIfNeeded();
+      await page.evaluate(() => { for (const sel of ['.masthead', '.workflow', '.disclaimer']) { const n = document.querySelector(sel); if (n) n.style.display = 'none'; } });
+      await page.locator('[data-sketch="elevation"]').screenshot({ path: `${OUT}/26ft-three-lift-elevation-mobile.png` });
+      await page.locator('[data-sketch="plan"]').screenshot({ path: `${OUT}/26ft-three-lift-plan-mobile.png` });
+      await page.evaluate(() => { for (const sel of ['.masthead', '.workflow', '.disclaimer']) { const n = document.querySelector(sel); if (n) n.style.display = ''; } });
       // new additional-equipment tick list: hide the sticky header so the section head is in the shot
       await page.evaluate(() => {
         for (const sel of ['.masthead', '.workflow', '.disclaimer']) {

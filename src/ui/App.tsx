@@ -8,6 +8,7 @@ import { RULE_BY_ID, SOURCES, calculate } from '../engine';
 import type { CalcResult, GearLine, RuleStatus } from '../engine';
 import { EXTRA_ITEMS, blankForm, normalizeForm, taughtSetup, toJobInput, type FormState } from './form';
 import { loadJobs, saveJobs, type SavedJob } from './storage';
+import { Sketches } from './Sketches';
 
 const DISCLAIMER = 'Estimator only — not a structural design and not TG20 or SG4 compliance. Ties, rakers and anything flagged must be checked by a competent person.';
 
@@ -201,7 +202,7 @@ function Loadout({ result, loading, setLoading }: { result: CalcResult; loading:
 }
 
 type Screen = 'setup' | 'estimate';
-type OutTab = 'loadout' | 'notes';
+type OutTab = 'loadout' | 'sketches' | 'notes';
 
 export function App() {
   const [form, setForm] = useState<FormState>(blankForm);
@@ -500,9 +501,13 @@ export function App() {
 
                 <nav className="out-tabs no-print">
                   <button className={outTab === 'loadout' ? 'on' : ''} onClick={() => setOutTab('loadout')}>Loadout</button>
+                  <button className={outTab === 'sketches' ? 'on' : ''} onClick={() => setOutTab('sketches')}>Sketches</button>
                   <button className={outTab === 'notes' ? 'on' : ''} onClick={() => setOutTab('notes')}>Notes &amp; rules <span className="count">{notes.length}</span></button>
                 </nav>
                 {outTab === 'loadout' && <Loadout result={result} loading={loading} setLoading={setLoading} />}
+                <div className={outTab === 'sketches' ? 'sketches-panel on-screen' : 'sketches-panel'}>
+                  <Sketches result={result} opts={{ unit: form.lengthUnit, insideGapMm: form.insideGapMm.trim() ? Number(form.insideGapMm) : undefined }} />
+                </div>
                 {outTab === 'notes' && (
                   <ul className="notes-list">
                     {notes.map((f) => <li key={f.message}>{f.message} {f.questionId && <span className="qref">{f.questionId}</span>}</li>)}

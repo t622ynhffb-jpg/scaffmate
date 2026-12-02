@@ -214,6 +214,47 @@ details.sub[open] > summary, details.mini-card[open] > summary { margin-bottom: 
   .job-title h1 { font-size: 28px; }
   .field input, .field select, .field textarea { font-size: 16px; }
 }
+/* 2D sketches */
+.sketches-panel { display: none; }
+.sketches-panel.on-screen { display: block; }
+.sketches { display: grid; gap: 16px; }
+.sketch-lead { margin: 0; font-size: 12px; color: var(--muted-fg); }
+.sketch-sheet { margin: 0; }
+.sketch-frame {
+  overflow: auto;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-x pan-y pinch-zoom;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--card);
+  max-height: min(70vh, 640px);
+}
+.sketch-svg { display: block; width: 100%; height: auto; overflow: visible; background: var(--card); }
+.sketch-svg .sk-bg { fill: var(--card); stroke: none; }
+.sketch-svg .sk { vector-effect: non-scaling-stroke; }
+.sketch-svg line.sk, .sketch-svg polyline.sk { fill: none; stroke: var(--ink); stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+.sketch-svg .sk-standard { stroke-width: 2.2; }
+.sketch-svg .sk-ledger, .sketch-svg .sk-boxed-handrail { stroke-width: 1.6; }
+.sketch-svg .sk-handrail, .sketch-svg .sk-intermediate-handrail, .sketch-svg .sk-inside-rail { stroke-width: 1.3; }
+.sketch-svg .sk-toe-board { stroke-width: 3; }
+.sketch-svg .sk-sway-brace { stroke: var(--ink); stroke-dasharray: 6 3; }
+.sketch-svg .sk-ledger-brace { stroke: var(--muted-fg); stroke-dasharray: 4 3; }
+.sketch-svg .sk-ground { stroke-width: 2; }
+.sketch-svg .sk-building { stroke: var(--muted-fg); stroke-dasharray: 8 5; }
+.sketch-svg .sk-stop-end { stroke-width: 1.8; }
+.sketch-svg .sk-ladder, .sketch-svg .sk-halo, .sketch-svg .sk-gate { stroke: var(--primary); stroke-width: 1.6; }
+.sketch-svg rect.sk-halo, .sketch-svg rect.sk-hatch { fill: hsl(43 96% 52% / .18); stroke: var(--primary); stroke-width: 1.4; }
+.sketch-svg rect.sk-sole-board { fill: hsl(30 30% 70%); stroke: var(--ink); stroke-width: 0.8; }
+.sketch-svg rect.sk-base-plate, .sketch-svg circle.sk-base-plate { fill: hsl(215 10% 55%); stroke: var(--ink); stroke-width: 0.7; }
+.sketch-svg circle.sk-standard { fill: var(--ink); stroke: var(--ink); }
+.sketch-svg rect.sk-platform { fill: hsl(210 14% 88%); stroke: hsl(212 14% 74%); stroke-width: 0.8; }
+.sketch-svg .sk-tie { fill: var(--accent); stroke: var(--ink); stroke-width: 1; }
+.sketch-svg .sk-dimension { stroke: var(--muted-fg); stroke-width: 0.9; fill: none; }
+.sketch-svg text.sk { fill: var(--muted-fg); font: 11px var(--mono); stroke: none; vector-effect: none; }
+.sketch-svg text.sk-title { fill: var(--ink); font: 700 16px var(--display); text-transform: uppercase; letter-spacing: .03em; }
+.sketch-svg text.sk-disclaimer { fill: var(--muted-fg); font: 9px var(--sans); }
+.sketch-svg text.sk-label { font: 10px var(--mono); fill: var(--muted-fg); }
+
 @media print {
   @page { margin: 12mm; }
   body { background: #fff; }
@@ -222,4 +263,8 @@ details.sub[open] > summary, details.mini-card[open] > summary { margin-bottom: 
   .gear-row.has-assumption { box-shadow: none; }
   .issues { break-inside: avoid; }
   .cat { break-inside: avoid; }
+  .sketches-panel { display: block !important; break-before: page; }
+  .sketch-sheet { break-inside: avoid; margin: 8mm 0; }
+  .sketch-frame { overflow: visible; max-height: none; border-color: #ccc; }
+  .sketch-svg .sk-bg { fill: #fff; }
 }
