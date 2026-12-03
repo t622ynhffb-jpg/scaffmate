@@ -61,6 +61,9 @@ Reply with ONE JSON object and nothing else, with exactly these keys:
   "loading_bay_beams": "with" | "without" | null,
   "loading_bay_boards_wide": 8 | 10 | null,
   "loading_bay_bays": integer | null,
+  "length_ambiguous": true | false | null,
+  "width_ambiguous": true | false | null,
+  "unused_dimensions": [DIM, ...] | null,
   "other_details": [string, ...],
   "unreadable": [string, ...]
 }
@@ -68,7 +71,21 @@ Reply with ONE JSON object and nothing else, with exactly these keys:
 MEASURE is { "value": number, "unit": "mm" | "m" | "ft" | "in" } exactly as written on the drawing.
 Feet and inches such as 12'6" must be given in inches only: { "value": 150, "unit": "in" }.
 "gap_from_structure" is the small gap between the inside boards and the wall, typically 150-300mm or a few inches. Copy the unit from the drawing. A figure such as 225mm is { "value": 225, "unit": "mm" }, NEVER { "value": 225, "unit": "m" }.
-Meanings: "length" is the overall length of the run, end to end. "width" is the overall plan width (birdcage or loading bay only).
+
+DIM is a MEASURE plus where it was read:
+{ "value": number, "unit": "mm" | "m" | "ft" | "in", "label": string | null, "view": string | null, "role": "run-along-face" | "return" | "height" | "platform-width" | "bay" | "other" | null }
+"label" is the wording printed next to that dimension, copied exactly (for example "4.00m", "WIDTH", "O/A").
+"view" is which drawing it is on, copied from the view title (for example "Front elevation", "Plan", "Side elevation"). If the sheet has no title, describe the view in a few words.
+"role": "run-along-face" is the scaffold run along the building face (end to end of the ledgers) — this is LENGTH; "return" is a return or side elevation (a different run, never added to length); "height" is a vertical figure (overall height, lift height) and is NEVER length; "platform-width" is across the boards, between the rows, not the run; "bay" is one bay, not the overall run.
+
+Use DIM for "length", "width" and "unused_dimensions". "length" is the scaffold run along the face, taken from ONE view only. Prefer a dimension labelled length, overall, O/A, along the face, or "wide" on the front elevation (a job written as "4m wide" along the façade is LENGTH, not platform width).
+Do NOT add two elevations, two faces, a front and a return, length and width, or any other pair of dimensions. Never write a total. If you see more than one overall run (two elevations of different length, a front and a return), set "length" to null, set "length_ambiguous" to true, and list each unused run in "unused_dimensions".
+Do NOT use a height, lift height, or scaffold height as length. Do NOT use platform width as length.
+If the only overall figure is written as width but it is clearly the run along the face, put it in "length" with role "run-along-face" and the printed label, and leave "width" null unless a true platform width is also shown.
+If you are not sure which figure is the run, set "length" to null and "length_ambiguous" to true.
+"width" for a birdcage or loading bay is the plan width across the transoms. For an independent scaffold, "width" is only the platform width across the boards, never the run along the face.
+"length_ambiguous" is true when more than one run is possible or the figure is unclear, otherwise false or null.
+
 "lifts" counts the working lifts above the kicker or foot lift, not the kicker. "kicker_height" is the low first lift at the base.
 "lift_heights" is each lift's height from the one below, bottom to top, only if every lift is given. "lift_height" is one height for all lifts, only if the drawing says so.
 "ground_ladder" is where the ladder from the ground comes in. "boarded_lifts" are the lift numbers that are boarded.
@@ -238,7 +255,7 @@ export async function readDrawingWithGemini(
 }
 
 /* ---- from the reading to page 2 ---- */
-export interface ReadingItem { key: string; label: string; text: string }
+export interface ReadingItem { key: string; label: string; text: string; /** Wording and view copied from the drawing, so the scaffolder can check. */ raw?: string }
 export interface ReadingMissing { key: string; label: string; note: string; /** JSON of what the field held when flagged: the flag shows until it changes. */ was: string }
 export interface DrawingReading {
   at: string;
@@ -254,7 +271,7 @@ export interface DrawingReading {
 const MM_PER_UNIT: Record<string, number> = { mm: 1, m: 1000, ft: 304.8, in: 25.4 };
 type Raw = Record<string, unknown>;
 
-/** MEASURE to mm, or undefined if it is not a clean number + known unit. */
+/** MEASURE to mm, or undefined if it is not a clean number + known unit. Extra keys (label, view, role) are ignored. */
 export function measureMm(v: unknown): number | undefined {
   if (!v || typeof v !== 'object') return undefined;
   const { value, unit } = v as { value?: unknown; unit?: unknown };
@@ -262,6 +279,55 @@ export function measureMm(v: unknown): number | undefined {
   const per = typeof unit === 'string' ? MM_PER_UNIT[unit.toLowerCase()] : undefined;
   return per === undefined ? undefined : value * per;
 }
+
+export const DIM_ROLES = ['run-along-face', 'return', 'height', 'platform-width', 'bay', 'other'] as const;
+export type DimRole = (typeof DIM_ROLES)[number];
+export interface DimReading {
+  mm: number;
+  value: number;
+  unit: string;
+  label?: string;
+  view?: string;
+  role?: DimRole;
+}
+
+/** MEASURE or DIM to a parsed dimension. */
+export function parseDim(v: unknown): DimReading | undefined {
+  const mm = measureMm(v);
+  if (mm === undefined || !v || typeof v !== 'object') return undefined;
+  const { value, unit, label, view, role } = v as { value: number; unit: string; label?: unknown; view?: unknown; role?: unknown };
+  const d: DimReading = { mm, value, unit };
+  if (typeof label === 'string' && label.trim()) d.label = label.trim();
+  if (typeof view === 'string' && view.trim()) d.view = view.trim();
+  if (typeof role === 'string' && (DIM_ROLES as readonly string[]).includes(role)) d.role = role as DimRole;
+  return d;
+}
+
+/** Short line a scaffolder can check against the drawing, e.g. 4m, labelled "WIDTH 4.00", on Front elevation. */
+export function formatDimRaw(d: DimReading): string {
+  const figure = `${d.value}${d.unit}`;
+  const bits = [figure];
+  const compact = (s: string) => s.replace(/\s+/g, '').toLowerCase();
+  if (d.label && compact(d.label) !== compact(figure)) bits.push(`labelled "${d.label}"`);
+  if (d.view) bits.push(`on ${d.view}`);
+  if (d.role === 'run-along-face') bits.push('run along the face');
+  if (d.role === 'return') bits.push('a return');
+  if (d.role === 'height') bits.push('a height');
+  if (d.role === 'platform-width') bits.push('platform width');
+  if (d.role === 'bay') bits.push('a bay');
+  return bits.join(', ');
+}
+
+const combinedWording = (d?: DimReading): boolean => {
+  if (!d) return false;
+  const t = `${d.label ?? ''} ${d.view ?? ''}`.toLowerCase();
+  return /total|combined|both elevations|sum of|added together|front\s*\+|and the return|plus the return/.test(t);
+};
+
+const unusableAsRun = (role?: DimRole): boolean =>
+  role === 'height' || role === 'return' || role === 'platform-width' || role === 'bay';
+
+const sameRun = (a: number, b: number) => Math.abs(a - b) <= 50;
 const asInt = (v: unknown): number | undefined => (typeof v === 'number' && Number.isInteger(v) ? v : undefined);
 const oneOf = <T extends string>(v: unknown, list: readonly T[]): T | undefined => (typeof v === 'string' && (list as readonly string[]).includes(v) ? (v as T) : undefined);
 const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((s): s is string => typeof s === 'string' && s.trim() !== '').map((s) => s.trim()) : []);
@@ -301,10 +367,10 @@ export function applyReading(form: FormState, raw: unknown, now: Date = new Date
     if (mm === undefined) return 'an unreadable value';
     return asGap ? gapText(mm) : show(mm);
   };
-  const put = <K extends keyof FormState>(key: K, value: FormState[K], label: string, text: string) => {
+  const put = <K extends keyof FormState>(key: K, value: FormState[K], label: string, text: string, raw?: string) => {
     (f as unknown as Record<string, unknown>)[key] = value;
     values[key] = JSON.stringify(value);
-    items.push({ key, label, text });
+    items.push({ key, label, text, ...(raw ? { raw } : {}) });
   };
   const miss = (key: string, label: string, note: string) => missing.push({ key, label, note, was: JSON.stringify((f as unknown as Record<string, unknown>)[key]) });
   const noteOf = (reason: 'absent' | 'range', what?: string) => (reason === 'absent' ? 'Not on the drawing. Left blank: fill it in.' : `Read as ${what}, which is outside the usual range. Left blank: check the drawing.`);
@@ -345,9 +411,57 @@ export function applyReading(form: FormState, raw: unknown, now: Date = new Date
       miss(key, label, present ? noteOf('range', shown) : noteOf('absent'));
     }
   };
-  measure('length', 'lengthMm', 'Length', RANGE.length, true);
-  if (bc) measure('width', 'widthMm', 'Width', RANGE.width, true);
-  else if (r.width !== null && r.width !== undefined && !lb) measure('width', 'widthMm', 'Width', RANGE.width, false);
+  // Length is the run along the face, from one view only. Never a height, a return, a platform width, or a total of two elevations (owner t121).
+  const detailsNote: string[] = [];
+  let usedWidthAsRun = false;
+  const lengthDim = parseDim(r.length);
+  const widthDim = parseDim(r.width);
+  const unused = (Array.isArray(r.unused_dimensions) ? r.unused_dimensions : []).map(parseDim).filter((d): d is DimReading => !!d);
+  const otherRuns = unused.filter((d) => d.role === 'run-along-face' || d.role === 'return');
+  const lengthAmbiguous = r.length_ambiguous === true;
+  const widthAmbiguous = r.width_ambiguous === true;
+  const conflict = (chosen: DimReading) => otherRuns.some((d) => !sameRun(d.mm, chosen.mm));
+  const rejectLength = (note: string) => {
+    f.lengthMm = '';
+    miss('lengthMm', 'Length', note);
+  };
+  if (lengthAmbiguous || (lengthDim && (unusableAsRun(lengthDim.role) || combinedWording(lengthDim))) || (lengthDim && conflict(lengthDim))) {
+    const why = lengthAmbiguous
+      ? 'More than one overall run was on the drawing, or it was not clear which figure is the length. Left blank: fill in the run along the face.'
+      : lengthDim && combinedWording(lengthDim)
+        ? `Read as ${formatDimRaw(lengthDim)}, which looks like a total of more than one view. Left blank: fill in the run along the face from one elevation only.`
+        : lengthDim && unusableAsRun(lengthDim.role)
+          ? `Read as ${formatDimRaw(lengthDim)}, which is not the run along the face. Left blank: fill in the length of the run.`
+          : `Read as ${formatDimRaw(lengthDim!)}, but the drawing also has another overall run. Left blank: check which is the length along the face.`;
+    rejectLength(why);
+  } else if (lengthDim && lengthDim.mm >= RANGE.length[0] && lengthDim.mm <= RANGE.length[1]) {
+    put('lengthMm', mmString(lengthDim.mm), 'Length', show(lengthDim.mm), formatDimRaw(lengthDim));
+  } else if (!lb && !bc && widthDim && widthDim.role === 'run-along-face' && widthDim.mm >= RANGE.length[0] && widthDim.mm <= RANGE.length[1] && !widthAmbiguous && !combinedWording(widthDim) && !conflict(widthDim)) {
+    // Independent (and similar): a figure written as width but tagged as the run along the face.
+    put('lengthMm', mmString(widthDim.mm), 'Length', show(widthDim.mm), formatDimRaw(widthDim));
+    detailsNote.push(`Length was read from a width label (${formatDimRaw(widthDim)}). Used as the run along the face: check this.`);
+    usedWidthAsRun = true;
+  } else {
+    f.lengthMm = '';
+    const shown = lengthDim ? formatDimRaw(lengthDim) : (r.length !== null && r.length !== undefined ? 'an unreadable value' : undefined);
+    miss('lengthMm', 'Length', shown ? noteOf('range', shown) : noteOf('absent'));
+  }
+
+  const applyWidth = (required: boolean) => {
+    if (widthAmbiguous || (widthDim && (widthDim.role === 'run-along-face' || widthDim.role === 'height' || widthDim.role === 'return' || combinedWording(widthDim)))) {
+      f.widthMm = '';
+      const why = widthAmbiguous
+        ? 'Not clear which figure is the width. Left blank: fill it in.'
+        : widthDim ? `Read as ${formatDimRaw(widthDim)}, which is not the plan or platform width. Left blank: check the drawing.` : noteOf('absent');
+      if (required || r.width !== null && r.width !== undefined) miss('widthMm', 'Width', why);
+      return;
+    }
+    measure('width', 'widthMm', 'Width', RANGE.width, required);
+    const it = items.find((i) => i.key === 'widthMm');
+    if (it && widthDim) it.raw = formatDimRaw(widthDim);
+  };
+  if (bc) applyWidth(true);
+  else if (r.width !== null && r.width !== undefined && !lb && !usedWidthAsRun) applyWidth(false);
   measure('kicker_height', 'kickerMm', lb || bc ? 'Foot lift height' : 'Kicker height', RANGE.kicker, true);
 
   // Lifts and heights
@@ -473,7 +587,7 @@ export function applyReading(form: FormState, raw: unknown, now: Date = new Date
     values,
     items,
     missing: flags,
-    details: [...designNote, ...strings(r.other_details)],
+    details: [...designNote, ...detailsNote, ...strings(r.other_details)],
     unreadable: strings(r.unreadable),
   };
   f.reading = reading;
@@ -491,4 +605,9 @@ export function fieldSource(form: FormState, key: string): 'drawing' | 'missing'
   const m = rd.missing.find((x) => x.key === key);
   if (m && m.was === cur) return 'missing';
   return undefined;
+}
+
+/** Wording and view copied from the drawing for this field, if the reader stored one. */
+export function rawRead(form: FormState, key: string): string | undefined {
+  return form.reading?.items.find((i) => i.key === key)?.raw;
 }

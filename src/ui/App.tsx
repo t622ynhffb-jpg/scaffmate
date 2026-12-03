@@ -13,7 +13,7 @@ import {
 import { jobShareText } from './share';
 import { loadJobs, saveJobs, type SavedJob } from './storage';
 import { Sketches } from './Sketches';
-import { SENT_TO_GOOGLE, applyReading, fieldSource, loadKey, readDrawingWithGemini, saveKey, ReaderError } from './reader';
+import { SENT_TO_GOOGLE, applyReading, fieldSource, loadKey, rawRead, readDrawingWithGemini, saveKey, ReaderError } from './reader';
 
 const DISCLAIMER = 'Estimator only — not a structural design and not TG20 or SG4 compliance. Ties, rakers and anything flagged must be checked by a competent person.';
 
@@ -62,13 +62,14 @@ function SrcTag({ src }: { src?: 'drawing' | 'missing' }) {
     : <span className="src src-missing" data-testid="src-missing">not on drawing</span>;
 }
 
-function Field(props: { label: string; hint?: string; help?: ReactNode; children: ReactNode; wide?: boolean; src?: 'drawing' | 'missing' }) {
+function Field(props: { label: string; hint?: string; help?: ReactNode; children: ReactNode; wide?: boolean; src?: 'drawing' | 'missing'; asRead?: string }) {
   return (
     // A div, not a <label>: a label would pass taps on its text to the first button inside (the − of a stepper,
     // or the first option of a toggle). Every control carries its own aria-label.
     <div className={cx('field', props.wide && 'wide')}>
       <span className="field-label"><span>{props.label} <SrcTag src={props.src} /></span>{props.hint && <span className="field-hint">{props.hint}</span>}</span>
       {props.children}
+      {props.asRead && <span className="as-read" data-testid={`as-read-${props.label}`}>Drawing said: {props.asRead}</span>}
       {props.help && <span className="help">{props.help}</span>}
     </div>
   );
@@ -326,7 +327,13 @@ function ReadingSummary({ form, compact }: { form: FormState; compact?: boolean 
       <p className="reading-head"><b>Read from the drawing</b> · check every value and change anything wrong.</p>
       {rd.items.length > 0 && (
         <ul className="reading-list" aria-label="Read from the drawing">
-          {rd.items.map((i) => <li key={i.key}><span>{i.label}</span><b>{i.text}</b></li>)}
+          {rd.items.map((i) => (
+            <li key={i.key}>
+              <span className="reading-key">{i.label}</span>
+              <b>{i.text}</b>
+              {i.raw && <span className="as-read" data-testid={`as-read-${i.key}`}>Drawing said: {i.raw}</span>}
+            </li>
+          ))}
         </ul>
       )}
       {rd.missing.length > 0 && (
@@ -686,10 +693,10 @@ export function App() {
                   <Segmented label="Length unit" value={u} onChange={(v) => setForm((f) => switchUnit(f, v))} options={[{ value: 'ft', label: 'Feet (ft)' }, { value: 'm', label: 'Metres (m)' }]} />
                 </Field>
                 <div className="grid2">
-                  <Field label="Length" src={fieldSource(form, 'lengthMm')} hint={u} help="Overall, end to end of the ledgers.">
+                  <Field label="Length" src={fieldSource(form, 'lengthMm')} asRead={rawRead(form, 'lengthMm')} hint={u} help="Overall, end to end of the ledgers.">
                     <DimField label="Length" value={form.lengthMm} scale={1} unit={u} onChange={(v) => set('lengthMm', v)} min={0} />
                   </Field>
-                  <Field label="Width" src={fieldSource(form, 'widthMm')} hint={u} help="Overall, end to end of the transoms.">
+                  <Field label="Width" src={fieldSource(form, 'widthMm')} asRead={rawRead(form, 'widthMm')} hint={u} help="Overall, end to end of the transoms.">
                     <DimField label="Width" value={form.widthMm} scale={1} unit={u} onChange={(v) => set('widthMm', v)} min={0} />
                   </Field>
                 </div>
@@ -757,7 +764,7 @@ export function App() {
                 <Field label="Units" help="Changes every measurement on the job. Switch back and forth freely: nothing drifts.">
                   <Segmented label="Length unit" value={u} onChange={(v) => setForm((f) => switchUnit(f, v))} options={[{ value: 'ft', label: 'Feet (ft)' }, { value: 'm', label: 'Metres (m)' }]} />
                 </Field>
-                <Field label="Length" src={fieldSource(form, 'lengthMm')} hint={u} help={form.lbBeams === 'without' ? 'Overall, along the façade. Without beams: four bays of 0.9m at most, so up to 3.7m.' : 'Overall, along the façade.'}>
+                <Field label="Length" src={fieldSource(form, 'lengthMm')} asRead={rawRead(form, 'lengthMm')} hint={u} help={form.lbBeams === 'without' ? 'Overall, along the façade. Without beams: four bays of 0.9m at most, so up to 3.7m.' : 'Overall, along the façade.'}>
                   <DimField label="Length" value={form.lengthMm} scale={1} unit={u} onChange={(v) => set('lengthMm', v)} min={0} />
                 </Field>
                 <Field label="Beams" src={fieldSource(form, 'lbBeams')} help={form.lbBeams === 'without' ? 'Without beams: four bays of 0.9m at most, staggered standards.' : 'With beams: the beams and double standards are not calculated (not in the public TG20 material). You enter the number of bays.'}>
@@ -787,7 +794,7 @@ export function App() {
                 <Field label="Units" help="Changes every measurement on the job. Switch back and forth freely: nothing drifts.">
                   <Segmented label="Length unit" value={u} onChange={(v) => setForm((f) => switchUnit(f, v))} options={[{ value: 'ft', label: 'Feet (ft)' }, { value: 'm', label: 'Metres (m)' }]} />
                 </Field>
-                <Field label="Length" src={fieldSource(form, 'lengthMm')} hint={u} help="Whole length, end to end of the boards.">
+                <Field label="Length" src={fieldSource(form, 'lengthMm')} asRead={rawRead(form, 'lengthMm')} hint={u} help="Whole length, end to end of the boards.">
                   <DimField label="Length" value={form.lengthMm} scale={1} unit={u} onChange={(v) => set('lengthMm', v)} min={0} />
                 </Field>
                 <div className="grid2">
