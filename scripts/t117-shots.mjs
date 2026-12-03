@@ -34,20 +34,29 @@ try {
   r.unit = await page.getByRole('radiogroup', { name: 'Length unit' }).locator('[aria-checked="true"]').innerText();
   r.gapValue = await gap.inputValue();
   r.gapUnit = await page.locator('[data-testid="gap-field"] .num-unit').innerText();
-  await page.getByLabel('Number of ties').fill('12');
-  await page.getByLabel('Ladder position').selectOption('front-left');
+  await page.locator('section#ties').scrollIntoViewIfNeeded();
+  await page.getByRole('radiogroup', { name: 'Ties' }).getByRole('radio', { name: 'Yes' }).click();
+  await page.locator('section#ties').getByText('Set the number by hand').click();
+  const ties = page.getByLabel('Number of ties', { exact: true });
+  await ties.click();
+  await ties.fill('12');
+  await page.getByLabel('Ladder position', { exact: true }).selectOption('front-left');
+  await gap.scrollIntoViewIfNeeded();
+  if (await gap.inputValue() !== '300') throw new Error(`gap became ${await gap.inputValue()}, expected 300`);
 
   const gapField = page.locator('.field').filter({ has: page.getByTestId('gap-field') });
   await gapField.scrollIntoViewIfNeeded();
   await gapField.screenshot({ path: `${OUT}/t117-gap-300mm-iphone.png` });
 
   // Sketch plan should say "Gap 300mm", not "Gap 0.3m" / "0.23m"
-  await page.getByRole('button', { name: 'Sketches' }).click();
-  const plan = page.locator('[data-sketch="plan"]');
+  await page.getByRole('button', { name: 'View sketches' }).click();
+  const plan = page.getByTestId('page-2').locator('[data-sketch="plan"]').first();
   await plan.scrollIntoViewIfNeeded();
   r.planText = await plan.innerText();
+  const frame = plan.locator('.sketch-frame');
+  await frame.evaluate((e) => { e.scrollLeft = e.scrollWidth; });
   await plan.screenshot({ path: `${OUT}/t117-plan-gap-label-iphone.png` });
-  await page.getByRole('button', { name: 'Sketches' }).click().catch(() => {});
+  await page.getByRole('button', { name: 'View sketches' }).click().catch(() => {});
 
   const results = page.locator('.results');
   await results.scrollIntoViewIfNeeded();
@@ -57,18 +66,8 @@ try {
   r.hasWraps = r.gear.some((t) => /Wraps/i.test(t));
   r.has8ftTubes = r.gear.some((t) => /8\s*ft/i.test(t) && /[Tt]ube/.test(t));
   r.has10ftHatchHint = r.gear.filter((t) => /10\s*ft/.test(t) && /[Bb]oard/.test(t));
-  // Full gear list is taller than one iPhone screen: capture the list in two slices
-  const box = await results.boundingBox();
-  if (box) {
-    const w = 390;
-    const first = Math.min(700, box.height);
-    await page.screenshot({ path: `${OUT}/t117-gear-list-iphone.png`, clip: { x: 0, y: box.y, width: w, height: first }, animations: 'disabled' });
-    if (box.height > first + 40) {
-      await page.screenshot({ path: `${OUT}/t117-gear-list-iphone-cont.png`, clip: { x: 0, y: box.y + first - 8, width: w, height: Math.min(700, box.height - first + 8) }, animations: 'disabled' });
-    }
-  } else {
-    await results.screenshot({ path: `${OUT}/t117-gear-list-iphone.png` });
-  }
+  r.gapAtShot = await gap.inputValue();
+  await results.screenshot({ path: `${OUT}/t117-gear-list-iphone.png` });
 } finally {
   r.errors = errors;
   console.log(JSON.stringify(r, null, 2));
