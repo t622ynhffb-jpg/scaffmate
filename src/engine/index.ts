@@ -11,3 +11,5 @@ export type { Rule, Params } from './rulebook';
 export * from './stock';
 export { resolveCladding, claddingCountsAsSheeted } from './types';
 export type * from './types';
+export { calculateCantilever, validateCantilever, CANTILEVER_KINDS, CANTILEVER_INNER_MAX_BOARDS } from './cantilever';
+export { calculateLoadingBay, loadingBayPlan, validateLoadingBay } from './loadingbay';

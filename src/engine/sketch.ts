@@ -142,7 +142,7 @@ function accessEnd(c: Component): 'left' | 'right' {
 
 function buildElevation(r: CalcResult, unit: SketchUnit): SketchView {
   const g = r.geometry as Geometry;
-  const comps = r.components;
+  const comps = r.components.filter((c) => !c.position.hopUp);
   const highMm = g.fullHeightRequiredMm + (comps.some((c) => c.role === 'halo-rail') ? 180 : 50);
   const highM = highMm / 1000;
   const runM = g.runLengthMm / 1000;
@@ -164,7 +164,10 @@ function buildElevation(r: CalcResult, unit: SketchUnit): SketchView {
   const Hsvg = Z(highMm);
 
   els.push({ kind: 'line', role: 'ground', x1: left - 10, y1: Y(0), x2: right + 10, y2: Y(0) });
-  els.push({ kind: 'label', role: 'label', x: left - 8, y: Y(0) + 9, text: 'Ground', anchor: 'end' });
+  // The ground label sits on the side away from a stop-end ground ladder (its foot and sole board are out past that end).
+  const groundStopEnd = comps.find((c) => c.role === 'ladder' && /Ground to/.test(c.reason) && c.position.access === 'stop-end');
+  if (groundStopEnd?.position.end === 'left') els.push({ kind: 'label', role: 'label', x: right + 8, y: Y(0) + 9, text: 'Ground', anchor: 'start' });
+  else els.push({ kind: 'label', role: 'label', x: left - 8, y: Y(0) + 9, text: 'Ground', anchor: 'end' });
 
   for (let i = 0; i < pairX.length; i++) {
     const x = pairX[i];
@@ -189,12 +192,9 @@ function buildElevation(r: CalcResult, unit: SketchUnit): SketchView {
   }
 
   const opening = Z(P.ladderOpeningFt * 304.8);
-  const frontGateAt = (lift: number) =>
-    comps.some((c) => c.role === 'ladder-gate' && c.position.lift === lift)
-    && comps.some((c) => c.role === 'halo-rail' && c.position.lift === lift && /front/.test(c.position.note ?? ''));
-  const stopEndAt = (lift: number) =>
-    comps.some((c) => c.role === 'halo-rail' && c.position.lift === lift && /across the stop end|stop end/.test(c.reason ?? ''))
-    && !frontGateAt(lift);
+  // Ladder access comes from the engine (position.access), never from the wording of a note.
+  const frontGateAt = (lift: number) => comps.some((c) => c.role === 'ladder-gate' && c.position.lift === lift && c.position.access === 'front');
+  const stopEndAt = (lift: number) => comps.some((c) => c.role === 'ladder-gate' && c.position.lift === lift && c.position.access === 'stop-end');
   const landingLift = comps.find((c) => c.role === 'ladder' && /Ground to/.test(c.reason))?.position.lift
     ?? comps.find((c) => c.role === 'ladder-gate' || (c.role === 'ladder' && c.position.lift))?.position.lift
     ?? g.boardedLifts[0];
@@ -361,7 +361,7 @@ function buildElevation(r: CalcResult, unit: SketchUnit): SketchView {
     const lift = g0.position.lift ?? landingLift;
     const end = g0.position.end ?? gateEnd(lift);
     const z = levels[lift];
-    const where = frontGateAt(lift) ? 'front' : end;
+    const where = frontGateAt(lift) ? `front, ${end} end` : `${end} stop end`;
     tagBox(Y(z + midOff), 'G', `Ladder gate · ${where}`);
   }
   for (const h of ofRole(comps, 'ladder-hatch')) {
@@ -434,7 +434,7 @@ function buildElevation(r: CalcResult, unit: SketchUnit): SketchView {
 
 function buildPlan(r: CalcResult, unit: SketchUnit, insideGapMm?: number): SketchView {
   const g = r.geometry as Geometry;
-  const comps = r.components;
+  const comps = r.components.filter((c) => !c.position.hopUp);
   const scale = 36; // px per metre, uniform
   const sx = scale / 1000;
   const L = g.runLengthMm * sx;
@@ -447,7 +447,7 @@ function buildPlan(r: CalcResult, unit: SketchUnit, insideGapMm?: number): Sketc
   const haloD = P.haloDepthMm * sx;
   const padL = 50, padR = 96, padT = 40, padB = 80;
 
-  const hasFrontHalo = comps.some((c) => c.role === 'halo-rail' && /front/.test(c.position.note ?? ''));
+  const hasFrontHalo = comps.some((c) => c.role === 'ladder-gate' && c.position.access === 'front' && (c.position.lift ?? 1) === (ofRole(comps, 'ladder').find((l) => /Ground to/.test(l.reason))?.position.lift ?? g.boardedLifts[0] ?? 1));
   const landingZForPad = g.levelsMm[(ofRole(comps, 'ladder').find((c) => /Ground to/.test(c.reason))?.position.lift) ?? g.boardedLifts[0] ?? 1] ?? g.levelsMm[1] ?? 0;
   const frontExtra = hasFrontHalo ? Math.max(haloD, runForRise(landingZForPad * sx)) + 28 : 16;
   const depth = (showGap ? gap : 10) + insideW + row + frontExtra;
@@ -505,10 +505,13 @@ function buildPlan(r: CalcResult, unit: SketchUnit, insideGapMm?: number): Sketc
     ledgerBraceX(els, x, (yOutsideStd + yInsideStd) / 2, 6, halfY);
   }
 
-  const hasFrontOpening = comps.some((c) => c.role === 'ladder-gate') && comps.some((c) => c.role === 'halo-rail' && /front/.test(c.position.note ?? ''));
-  const groundEnd = (comps.find((c) => c.role === 'ladder')?.position.end ?? 'left') as 'left' | 'right';
-  const stopEndLadder = comps.some((c) => c.role === 'halo-rail') && !hasFrontOpening;
-  const isInternal = ofRole(comps, 'ladder').length > 0 && !comps.some((c) => c.role === 'halo-rail') && !comps.some((c) => c.role === 'ladder-gate');
+  // The plan shows the ground ladder, in the access position the engine used for it.
+  const groundLad0 = ofRole(comps, 'ladder').find((c) => /Ground to/.test(c.reason)) ?? ofRole(comps, 'ladder')[0];
+  const groundAccess = groundLad0?.position.access;
+  const hasFrontOpening = groundAccess === 'front';
+  const groundEnd = (groundLad0?.position.end ?? 'left') as 'left' | 'right';
+  const stopEndLadder = groundAccess === 'stop-end';
+  const isInternal = groundAccess === 'internal';
 
   const groundLad = ofRole(comps, 'ladder').find((c) => /Ground to/.test(c.reason));
   const landingZ = g.levelsMm[groundLad?.position.lift ?? g.boardedLifts[0] ?? 1] ?? g.levelsMm[1];
@@ -534,8 +537,14 @@ function buildPlan(r: CalcResult, unit: SketchUnit, insideGapMm?: number): Sketc
     const x = groundEnd === 'left' ? left - haloD : right;
     els.push({ kind: 'rect', role: 'halo', x, y: yInsideStd - 4, w: haloD, h: row + 8 });
     const lx = groundEnd === 'left' ? left - haloD + 4 : right + 4;
-    els.push({ kind: 'line', role: 'ladder', x1: lx, y1: yInsideStd, x2: lx + haloD - 8, y2: yInsideStd });
-    els.push({ kind: 'line', role: 'ladder', x1: lx, y1: yOutsideStd, x2: lx + haloD - 8, y2: yOutsideStd });
+    const yMid = (yInsideStd + yOutsideStd) / 2;
+    els.push({ kind: 'line', role: 'ladder', x1: lx, y1: yMid - 6, x2: lx + haloD - 8, y2: yMid - 6 });
+    els.push({ kind: 'line', role: 'ladder', x1: lx, y1: yMid + 6, x2: lx + haloD - 8, y2: yMid + 6 });
+    for (let k = 1; k < 4; k++) els.push({ kind: 'line', role: 'ladder', x1: lx + (k * (haloD - 8)) / 4, y1: yMid - 6, x2: lx + (k * (haloD - 8)) / 4, y2: yMid + 6 });
+    // the gate sits on the stop end itself, between the end standards
+    const gxEnd = groundEnd === 'left' ? left : right;
+    els.push({ kind: 'line', role: 'gate', x1: gxEnd, y1: yInsideStd, x2: gxEnd + (groundEnd === 'left' ? -9 : 9), y2: yInsideStd + 9 });
+    els.push({ kind: 'label', role: 'label', x: groundEnd === 'left' ? 4 : right + 4, y: yOutsideStd + 22, text: 'Stop-end ladder', anchor: 'start' });
   } else if (isInternal || ofRole(comps, 'ladder').length) {
     // through-lift: ladder comes up through a hatch — drawn with the hatches
   }
@@ -604,7 +613,7 @@ export function buildSketches(result: CalcResult, opts: SketchOpts = {}): Sketch
 /** Engine counts the sketches are expected to match. */
 export function engineSketchCounts(result: CalcResult): { elevation: SketchCounts; plan: SketchCounts } {
   const g = result.geometry as Geometry;
-  const comps = result.components;
+  const comps = result.components.filter((c) => !c.position.hopUp);
   const outside = uniqueColumns(comps, 'outside');
   const all = uniqueColumns(comps);
   const common = {

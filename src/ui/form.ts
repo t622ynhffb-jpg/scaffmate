@@ -1,4 +1,4 @@
-import { birdcageBayPlan, equalBays, planMaxBay, resolveCladding, type BirdcageBoarding, type BirdcageInput, type BirdcageLocation, type BirdcageStability, type BoardedBraceChoice, type Cladding, type Duty, type JobInput, type LadderPosition, type LiftAccess, type UnboardedBraceChoice } from '../engine';
+import { birdcageBayPlan, equalBays, loadingBayPlan, planMaxBay, resolveCladding, type BirdcageBoarding, type BirdcageInput, type BirdcageLocation, type BirdcageStability, type BoardedBraceChoice, type CantileverKind, type Cladding, type HopUp, type LoadingBayInput, type Duty, type JobInput, type LadderPosition, type LiftAccess, type UnboardedBraceChoice } from '../engine';
 
 
 export type LengthUnit = 'ft' | 'm';
@@ -17,36 +17,53 @@ export const claddingLabel = (c: Cladding | undefined): string =>
   CLADDING_OPTIONS.find((o) => o.value === c)?.label ?? 'None';
 
 
-/** Types shown in the list. Independent and Birdcage are calculated. Tower was removed 2 Dec 2026 (owner: they don't build towers). */
+/**
+ * Types shown in the list. Independent, Birdcage, Cantilever and Loading bay are calculated.
+ * Staircase is "design needed: worked out from the drawing" (owner t102, t103): no gear is counted.
+ * Tower was removed 2 Dec 2026 (owner: they don't build towers).
+ */
 export const SCAFFOLD_TYPES = [
   { value: 'independent', label: 'Independent · tube & fitting', calculated: true },
-  { value: 'staircase', label: 'Staircase · tube & fitting, measured geometry', calculated: false },
+  { value: 'staircase', label: 'Staircase · design needed: worked out from the drawing', calculated: false },
   { value: 'birdcage', label: 'Birdcage · tube & fitting', calculated: true },
-  { value: 'cantilever', label: 'Cantilever', calculated: false },
+  { value: 'cantilever', label: 'Cantilever · tube & fitting', calculated: true },
+  { value: 'loading-bay', label: 'Loading bay · tube & fitting', calculated: true },
   { value: 'other', label: 'Other / design-specific', calculated: false },
 ] as const;
 export type ScaffoldType = typeof SCAFFOLD_TYPES[number]['value'];
 
-/** Independent and Birdcage are calculated. The others show the not-calculated note. */
-export const typeIsCalculated = (type: string | undefined): type is 'independent' | 'birdcage' => type === 'independent' || type === 'birdcage';
+/** Independent, Birdcage, Cantilever and Loading bay are calculated (a full cantilever is design needed: see formIsCalculated). */
+export const typeIsCalculated = (type: string | undefined): type is 'independent' | 'birdcage' | 'cantilever' | 'loading-bay' =>
+  type === 'independent' || type === 'birdcage' || type === 'cantilever' || type === 'loading-bay';
 export const isBirdcage = (type: string | undefined): type is 'birdcage' => type === 'birdcage';
+export const isCantilever = (type: string | undefined): type is 'cantilever' => type === 'cantilever';
+export const isLoadingBay = (type: string | undefined): type is 'loading-bay' => type === 'loading-bay';
+
+/** Design needed: worked out from the drawing, nothing counted (staircase, full cantilever scaffold). */
+export const designNeededForm = (f: Pick<FormState, 'scaffoldType' | 'cantileverKind'>): boolean =>
+  f.scaffoldType === 'staircase' || (f.scaffoldType === 'cantilever' && f.cantileverKind === 'full');
+/** True when the app works out a gear list for this job. */
+export const formIsCalculated = (f: Pick<FormState, 'scaffoldType' | 'cantileverKind'>): boolean =>
+  typeIsCalculated(f.scaffoldType) && !designNeededForm(f);
 
 export const NOT_CALCULATED_NOTE = 'Not calculated yet: rules needed';
+export const DESIGN_NEEDED_NOTE = 'Design needed: worked out from the drawing. No gear is counted.';
+/** The note to show when no gear list is worked out for this job. */
+export const notCalculatedNote = (f: Pick<FormState, 'scaffoldType' | 'cantileverKind'>): string =>
+  designNeededForm(f) ? DESIGN_NEEDED_NOTE : NOT_CALCULATED_NOTE;
 
 export function scaffoldTypeLabel(type: string | undefined, forSelect = false): string {
   const t = SCAFFOLD_TYPES.find((o) => o.value === type);
   if (!t) return forSelect ? 'Other / design-specific · not calculated yet' : 'Other / design-specific';
-  if (t.calculated) return t.label;
-  // Select labels stay short so they fit on a phone: "Birdcage · not calculated yet".
-  const short = t.value === 'staircase' ? 'Staircase' : t.label;
-  return forSelect ? `${short} · not calculated yet` : t.label;
+  if (t.calculated || t.value === 'staircase') return t.label;
+  return forSelect ? `${t.label} · not calculated yet` : t.label;
 }
 
 /** Unknown types become Other, never Independent, so an old or typo type cannot silently get an independent gear list. */
 export function normalizeScaffoldType(raw: unknown): ScaffoldType {
   // OWNER RULE CHANGE 2 Dec 2026 (t90): saved 'tower' jobs load as Other, never Independent, and never crash.
   if (raw === 'tower') return 'other';
-  if (raw === 'independent' || raw === 'staircase' || raw === 'birdcage' || raw === 'cantilever' || raw === 'other') return raw;
+  if (raw === 'independent' || raw === 'staircase' || raw === 'birdcage' || raw === 'cantilever' || raw === 'loading-bay' || raw === 'other') return raw;
   if (raw === undefined || raw === null || raw === '') return 'independent';
   return 'other';
 }
@@ -107,6 +124,15 @@ export interface FormState {
   bcBoarding: BirdcageBoarding;
   /** Top + perimeter: the lift with perimeter boarding. Blank = the lift below the top. */
   bcPerimeterLift: string;
+  /** Cantilever kind (owner t101): hop-ups, 5-board inner cantilever, fan, full cantilever scaffold. */
+  cantileverKind: CantileverKind;
+  /** Hop-up lengths in mm (owner t101). Counted like a lift of that length. Independent and Cantilever (hop-ups). */
+  hopUps: string[];
+  /** Loading bay (owner t101): with or without beams, 8 or 10 boards wide, bays along the length (with beams), loading platform lift. */
+  lbBeams: 'with' | 'without';
+  lbWidth: '8' | '10';
+  lbBays: string;
+  lbPlatformLift: string;
   outsideBoards: string;
   insideBoards: string;
   rowSpacingMm: string;
@@ -324,6 +350,7 @@ export const RECOMMENDED_LIFT_M = '2';
 export const blankForm = (): FormState => ({
   jobName: '', customer: '', reference: '', address: '', drawing: null, scaffoldType: 'independent', duty: '', lengthMm: '', widthMm: '', lengthUnit: 'ft',
   bcLocation: 'inside', bcStability: 'freestanding', bcStabilityLength: 'tied', bcStabilityWidth: 'freestanding', bcBoarding: 'top', bcPerimeterLift: '',
+  cantileverKind: 'hop-ups', hopUps: [], lbBeams: 'without', lbWidth: '8', lbBays: '', lbPlatformLift: '',
   outsideBoards: '', insideBoards: '', rowSpacingMm: '', maxBayM: '', bayCount: '', lifts: '', kickerMm: '', kickerWanted: true, liftHeightM: RECOMMENDED_LIFT_M, liftHeightsM: '',
   boardedLifts: [], ladder: '', liftLadders: {}, bracesBoarded: 'swivel-swivel', bracesUnboarded: 'double-double', tiesWanted: true, ties: '',
   insideGapMm: '', insideRailMethod: 'stop-ends', cladding: 'none', scaffSteps: true, extras: {}, notes: '',
@@ -368,6 +395,12 @@ export function normalizeForm(raw: unknown): FormState {
     bcBoarding: f.bcBoarding === 'top-perimeter' || f.bcBoarding === 'full' ? f.bcBoarding : 'top',
     bcPerimeterLift: typeof f.bcPerimeterLift === 'string' ? f.bcPerimeterLift : '',
     bayCount: typeof f.bayCount === 'string' ? f.bayCount : '',
+    cantileverKind: f.cantileverKind === 'inner' || f.cantileverKind === 'fan' || f.cantileverKind === 'full' ? f.cantileverKind : 'hop-ups',
+    hopUps: Array.isArray(f.hopUps) ? f.hopUps.filter((v) => typeof v === 'string') : [],
+    lbBeams: f.lbBeams === 'with' ? 'with' : 'without',
+    lbWidth: f.lbWidth === '10' ? '10' : '8',
+    lbBays: typeof f.lbBays === 'string' ? f.lbBays : '',
+    lbPlatformLift: typeof f.lbPlatformLift === 'string' ? f.lbPlatformLift : '',
     extras,
     scaffSteps: f.scaffSteps !== false,
     insideRailMethod: method === 'base-out' || method === 'none' ? method : 'stop-ends',
@@ -487,13 +520,68 @@ export function toBirdcageInput(f: FormState): { input?: BirdcageInput; missing:
   return { input, missing };
 }
 
-export function toJobInput(f: FormState): { input?: JobInput; birdcageInput?: BirdcageInput; missing: string[]; notCalculated?: boolean } {
+/** Hop-up lengths as typed. Blank rows are ignored when counting but reported as missing so none is dropped silently. */
+export function toHopUps(f: FormState): { hopUps: HopUp[]; missing: string[] } {
+  const hopUps: HopUp[] = [];
+  const missing: string[] = [];
+  f.hopUps.forEach((v, k) => {
+    if (v.trim() === '' || !Number.isFinite(num(v))) missing.push(`hop-up ${k + 1} length`);
+    else hopUps.push({ lengthMm: num(v) });
+  });
+  return { hopUps, missing };
+}
+
+/** Live loading bay plan from the form (bays along, boards across). */
+export function loadingBayPlanFromForm(f: FormState) {
+  const n = (v: string) => (v.trim() !== '' && Number.isFinite(Number(v)) ? Number(v) : undefined);
+  return loadingBayPlan({ lengthMm: n(f.lengthMm), boardsWide: f.lbWidth === '10' ? 10 : 8, beams: f.lbBeams, bays: n(f.lbBays) });
+}
+
+export function toLoadingBayInput(f: FormState): { input?: LoadingBayInput; missing: string[] } {
+  const missing: string[] = [];
+  const need = (v: string, name: string) => { if (v.trim() === '' || !Number.isFinite(num(v))) missing.push(name); };
+  need(f.lengthMm, 'length');
+  need(f.lifts, 'number of lifts');
+  need(f.kickerMm, 'foot lift height');
+  need(f.liftHeightM, 'lift height');
+  if (f.lbBeams === 'with') need(f.lbBays, 'number of bays');
+  if (missing.length) return { missing };
+  const lifts = num(f.lifts);
+  const perLift = f.liftHeightsM.split(',').map((s) => s.trim());
+  const liftHeightsMm = Array.from({ length: lifts }, (_, i) => {
+    const v = perLift[i] !== undefined && perLift[i] !== '' ? Number(perLift[i]) : num(f.liftHeightM);
+    return Math.round(v * 1000);
+  });
+  const input: LoadingBayInput = {
+    lengthMm: num(f.lengthMm),
+    boardsWide: f.lbWidth === '10' ? 10 : 8,
+    beams: f.lbBeams,
+    ...(f.lbBeams === 'with' ? { bays: num(f.lbBays) } : {}),
+    lifts,
+    liftHeightsMm,
+    kickerHeightMm: num(f.kickerMm),
+    ...(f.lbPlatformLift.trim() !== '' && Number.isFinite(num(f.lbPlatformLift)) ? { platformLift: num(f.lbPlatformLift) } : {}),
+    extras: EXTRA_ITEMS.filter((name) => extraTicked(f.extras[name])).map((name) => ({ name, qty: 1 })),
+  };
+  return { input, missing };
+}
+
+export function toJobInput(f: FormState): {
+  input?: JobInput; birdcageInput?: BirdcageInput; loadingBayInput?: LoadingBayInput; cantileverKind?: CantileverKind;
+  missing: string[]; notCalculated?: boolean; designNeeded?: boolean;
+} {
   const missing: string[] = [];
   // Never fall back to an Independent takeoff for another type (owner t68).
-  if (!typeIsCalculated(f.scaffoldType)) return { missing: [], notCalculated: true };
+  if (!typeIsCalculated(f.scaffoldType)) return { missing: [], notCalculated: true, designNeeded: designNeededForm(f) };
+  // Staircase and a full cantilever scaffold are by design: nothing is counted (owner t101, t102, t103).
+  if (designNeededForm(f)) return { missing: [], notCalculated: true, designNeeded: true };
   if (isBirdcage(f.scaffoldType)) {
     const bc = toBirdcageInput(f);
     return { birdcageInput: bc.input, missing: bc.missing };
+  }
+  if (isLoadingBay(f.scaffoldType)) {
+    const lb = toLoadingBayInput(f);
+    return { loadingBayInput: lb.input, missing: lb.missing };
   }
   const need = (v: string, name: string) => {
     if (v.trim() === '' || !Number.isFinite(num(v))) missing.push(name);
@@ -507,6 +595,9 @@ export function toJobInput(f: FormState): { input?: JobInput; birdcageInput?: Bi
   need(f.liftHeightM, 'lift height');
   if (!f.ladder) missing.push('ladder position');
   if (f.boardedLifts.length === 0) missing.push('boarded lifts');
+  const kind: CantileverKind | undefined = isCantilever(f.scaffoldType) ? f.cantileverKind : undefined;
+  const hop = kind === undefined || kind === 'hop-ups' ? toHopUps(f) : { hopUps: [], missing: [] };
+  missing.push(...hop.missing);
   if (missing.length) return { missing };
   const lifts = num(f.lifts);
   const perLift = f.liftHeightsM.split(',').map((s) => s.trim());
@@ -541,8 +632,9 @@ export function toJobInput(f: FormState): { input?: JobInput; birdcageInput?: Bi
     cladding: f.cladding,
     scaffSteps: f.scaffSteps !== false,
     extras: EXTRA_ITEMS.filter((name) => extraTicked(f.extras[name])).map((name) => ({ name, qty: 1 })),
+    ...(hop.hopUps.length ? { hopUps: hop.hopUps } : {}),
   };
-  return { input, missing };
+  return { input, missing, ...(kind ? { cantileverKind: kind } : {}) };
 }
 
 /* ---- sharing / maps ---- */

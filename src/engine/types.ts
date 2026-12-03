@@ -84,7 +84,20 @@ export interface JobInput {
   braces?: { boarded?: BoardedBraceChoice; unboarded?: UnboardedBraceChoice };
   /** Ties yes/no (owner t63). Default true. When false no ties are added. */
   tiesWanted?: boolean;
+  /**
+   * Hop-ups (owner t101): each is counted like one extra lift of its own length, shorter than the run.
+   * Where it sits above the top lift does not matter, only its length. liftHeightMm defaults to the top lift height.
+   */
+  hopUps?: HopUp[];
 }
+
+export interface HopUp {
+  lengthMm: number;
+  liftHeightMm?: number;
+}
+
+/** Cantilever kinds (owner t101: all four are a choice). */
+export type CantileverKind = 'hop-ups' | 'inner' | 'fan' | 'full';
 
 export type BoardedBraceChoice = 'double-swivel' | 'swivel-swivel';
 export type UnboardedBraceChoice = 'double-double' | 'swivel-swivel' | 'double-swivel';
@@ -140,8 +153,12 @@ export interface Position {
   lift?: number;
   /** Distance along the run from the left end, mm. */
   xMm?: number;
-  /** Birdcage only: distance across the width from the front, mm. */
+  /** Birdcage / loading bay only: distance across the width from the front, mm. */
   yMm?: number;
+  /** Ladder access at a lift: front gate + halo, stop-end gate + halo, or through the lift (hatch). Set on ladders, gates, halos and hatches so the sketch matches the gear list. */
+  access?: 'front' | 'stop-end' | 'internal';
+  /** Hop-up number (1-based) when the item belongs to a hop-up; hop-ups are counted, not drawn. */
+  hopUp?: number;
   /** Row: inside (building side) or outside. */
   row?: 'inside' | 'outside';
   /** Standard pair index, 1-based from the left. */
@@ -278,11 +295,52 @@ export interface BirdcageGeometry {
   topRailMm: number;
 }
 
+/** Loading bay inputs (tube and fitting loading bay tower). */
+export type LoadingBayBeams = 'with' | 'without';
+export interface LoadingBayInput {
+  /** Overall tower length along the façade, mm. */
+  lengthMm: number;
+  /** Platform width in boards: 8 (two bays, 6 + 2 boards) or 10 (three bays, 3 + 4 + 3 boards). */
+  boardsWide: 8 | 10;
+  beams: LoadingBayBeams;
+  /** With beams: number of bays along the length (not in the public material: entered by the user). Without beams it is always 4. */
+  bays?: number;
+  /** Lifts above the foot lift. */
+  lifts: number;
+  liftHeightsMm?: number[];
+  /** Foot lift height (a foot lift is always counted). */
+  kickerHeightMm?: number;
+  /** The boarded loading platform lift. Default: the top lift. */
+  platformLift?: number;
+  extras?: { name: string; qty: number }[];
+}
+
+export interface LoadingBayGeometry {
+  lengthMm: number;
+  widthMm: number;
+  boardsWide: 8 | 10;
+  beams: LoadingBayBeams;
+  baysX: number[];
+  baysY: number[];
+  /** Boards in each bay across the width (6 + 2 or 3 + 4 + 3). */
+  boardsAcross: number[];
+  xs: number[];
+  ys: number[];
+  standards: number;
+  levelsMm: number[];
+  liftHeightsMm: number[];
+  kickerHeightMm: number;
+  platformLift: number;
+  boardRows: number;
+  topRailMm: number;
+}
+
 export interface CalcResult {
   ok: boolean;
   errors: string[];
   geometry?: Geometry;
   birdcage?: BirdcageGeometry;
+  loadingBay?: LoadingBayGeometry;
   components: Component[];
   gearList: GearLine[];
   flags: Flag[];

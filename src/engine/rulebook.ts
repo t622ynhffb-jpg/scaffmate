@@ -49,6 +49,8 @@ export const SOURCES = {
   taylorWimpey: 'https://www.taylorwimpey.co.uk/-/twdxmedia/Files/Head-Office/Commercial/ScaffoldingFreeStandingLadders.pdf (§5.1.14 TG20:21 inspection points)',
   hseLadders: 'https://www.hse.gov.uk/work-at-height/ladders/securing-ladders-used-for-access.htm',
   smartScaffolderBirdcage: 'https://smartscaffolder.com/help-centre/smart-compliance/internal-birdcage-scaffolding-module-2/ (summary of TG20:21 Operational Guide §13.1, §13.2, Table 13.2)',
+  smartScaffolderLoadingBay: 'https://smartscaffolder.com/help-centre/smart-compliance/loading-bay-module-2/ (summary of TG20:21 Operational Guide §12.1, §12.2, §6.10)',
+  hseScaffolds: 'https://www.hse.gov.uk/Construction/safetytopics/scaffoldinginfo.htm (HSE, Scaffolds: cantilevers and loading bays)',
   sg25: 'https://www.hbf.co.uk/documents/10412/NASC_SG25-20-Access-and-Egress-from-Scaffolding-FINAL.pdf (NASC SG25:20)',
 };
 
@@ -248,6 +250,49 @@ export const RULES: Rule[] = [
     sources: ['tg20OpSlides', 'smartScaffolderBirdcage'],
     text: 'Inside (not exposed to wind) or outside; free-standing, tied or securely butted, and one can differ from the other direction (Operational Guide §13.1). The public checker covers inside birdcages only; the outside limits are not published. Ties and butting are flagged, not counted.' },
 
+  // ---- Hop-ups, cantilevers, loading bays, staircases -----------------------------
+  { id: 'HU1-hop-up', title: 'Hop-up counted as a lift of its own length', status: 'confirmed', spec: 'owner t101',
+    sources: ['smartScaffolder'],
+    text: 'Owner: a hop-up is added like a lift. Where it sits above the top lift does not matter, only its length. A hop-up is the same as a lift, just shorter. Each hop-up is counted with the Independent rules as one extra boarded lift of its own length (standards one lift high plus the guardrail height, ledgers, transoms, board supports, boards, guardrails, toe boards, braces), with no base plates, sole boards, kicker, ladder or ties of its own. It is shorter than the run. Its standards, ledgers and the rest are counted in the gear list; it is not drawn in the sketches. Not the §6.18 inside-board bracket (that is a different item, not counted).' },
+  { id: 'CT1-cantilever-kinds', title: 'Cantilever: four kinds', status: 'guidance', spec: 'owner t101; rules-research/cantilever.md',
+    sources: ['smartScaffolder', 'hseScaffolds'],
+    text: 'Owner: all four kinds are a choice: hop-ups, 5-board inner cantilever, fan, full cantilever scaffold. Hop-ups, the inner cantilever and the fan are counted on the Independent rules; the full cantilever scaffold is design needed and no gear is counted.' },
+  { id: 'CT2-inner-cantilever', title: 'Single-lift inner cantilever platform, up to 5 boards', status: 'guidance', spec: 'rules-research/cantilever.md §2',
+    sources: ['smartScaffolder'],
+    text: 'A single-lift inner cantilever platform up to 5 boards wide may be provided on a tied independent (Operational Guide §6.19). Counted as the inside boards of the Independent (up to 5), with the extended structural transoms. The supporting tubes, rakers and couplers are not in the public material: not calculated, needs a design. It is single-lift: more than one boarded lift is flagged.' },
+  { id: 'CT3-fan', title: 'Light-duty cantilever protection fan', status: 'guidance', spec: 'rules-research/cantilever.md §3',
+    sources: ['smartScaffolder'],
+    text: 'A light-duty cantilever protection fan can be fitted at a specified lift of a tied independent (Operational Guide §10.5). The public material gives no fan reach, tubes or fittings, so the fan is not calculated; the independent it fits to is counted.' },
+  { id: 'CT4-full-cantilever', title: 'Full cantilever scaffold: design needed', status: 'guidance', spec: 'owner t101; rules-research/cantilever.md §4',
+    sources: ['hseScaffolds'],
+    text: 'HSE: cantilevered scaffolds normally need a bespoke design (TG20:21 covers only a limited range). No gear is counted: it is worked out from the drawing.' },
+  { id: 'ST1-staircase-design', title: 'Staircase: design needed', status: 'confirmed', spec: 'owner t102, t103',
+    text: 'Owner: every staircase is by design and cannot be calculated until the drawing is seen. No gear is counted for a staircase. It is worked out from the drawing.' },
+  { id: 'LB1-width-bays', title: 'Loading bay width: 8 or 10 boards', status: 'guidance', spec: 'owner t101; rules-research/loading-bay.md §1',
+    sources: ['tg20OpSlides', 'smartScaffolderLoadingBay'],
+    text: 'Compliance sheets cover loading bays 8 or 10 boards wide: two bays wide, 6 + 2 boards (8), or three bays wide, 3 + 4 + 3 boards (10). The platform has exactly 8 or 10 board rows. The distance between standards in a bay of b boards is b × 225mm + the same 65mm clearance as G5 (an assumption: TG20 does not give the row spacing). Maximum load 10 kN/m² (§12.2).' },
+  { id: 'LB2-with-beams', title: 'Loading bay with beams', status: 'guidance', spec: 'owner t101; rules-research/loading-bay.md §2',
+    sources: ['tg20OpSlides', 'smartScaffolderLoadingBay'],
+    text: 'With beams the tower is attached to a tied independent and its bay length may be shorter than the independent\'s. The public material gives no bay length or beam details, so the number of bays is entered by the user and the beams, double standards and their fittings are not calculated.' },
+  { id: 'LB3-without-beams', title: 'Loading bay without beams: four bays of 0.9m', status: 'guidance', spec: 'owner t101; rules-research/loading-bay.md §2',
+    sources: ['tg20OpSlides', 'smartScaffolderLoadingBay'],
+    text: 'Without beams the tower is four bays of at most 0.9m along its length, erected with staggered standards, class B couplers tight against each other, supplementary couplers above the puncheon and below the standard, and maximum load signs. Four equal bays are counted. The supplementary couplers are not counted (how many is not stated).' },
+  { id: 'LB4-foot-lift', title: 'Loading bay foot lift and double sole boards', status: 'guidance', spec: 'rules-research/loading-bay.md §3',
+    sources: ['tg20OpSlides', 'smartScaffolderLoadingBay'],
+    text: 'A foot lift is part of a compliant loading bay (§12.1 / §6.10), so it is always counted (ledgers and transoms at the base). Double sole boards or sleepers under every base plate: two sole boards per base plate.' },
+  { id: 'LB5-transoms', title: 'Loading bay structural transoms and board transoms', status: 'guidance', spec: 'rules-research/loading-bay.md §3',
+    sources: ['tg20OpSlides', 'smartScaffolderLoadingBay'],
+    text: 'Structural transoms at every intersection (every standard column, every lift). Board-bearing transoms on the platform lift at 300mm maximum spacing (the 400mm in a contractor specification is not used).' },
+  { id: 'LB6-bracing', title: 'Loading bay ledger bracing', status: 'guidance', spec: 'rules-research/loading-bay.md §3',
+    sources: ['tg20OpSlides', 'smartScaffolderLoadingBay'],
+    text: 'Façade and ledger bracing at every frame, to full height. Counted: one ledger brace in every bay across the width, at every frame (standard column), in every lift above the foot lift, tube stock from the diagonal plus the Independent brace end allowance, fittings as BR2. Façade bracing and plan bracing below the loading platform are not calculated: where the diagonals go is not in the public material.' },
+  { id: 'LB7-not-calculated', title: 'Loading bay items not calculated', status: 'guidance', spec: 'rules-research/loading-bay.md §3-§5',
+    sources: ['tg20OpSlides', 'smartScaffolderLoadingBay', 'hseScaffolds'],
+    text: 'Not counted because the public material does not give them: ties (end standards at alternate lifts as a minimum, the checker works out more), façade bracing, plan bracing under the platform, beams and double standards, supplementary couplers, access, the loading gate, maximum safe height. A complex loading bay needs a design (HSE). The tower is not clad.' },
+  { id: 'LB8-platform', title: 'Loading bay platform lift', status: 'guidance', spec: 'owner t101; rules-research/loading-bay.md §3',
+    sources: ['tg20OpSlides'],
+    text: 'One loading platform lift (default the top lift) is boarded across its full 8 or 10 boards with guardrails and toe boards on all four sides. Other lifts have ledgers and structural transoms only. The loading gate is not in the public material and is not counted: the front guardrail is counted as a full run.' },
+
   // ---- Other ----------------------------------------------------------------
   { id: 'T1-ties', title: 'Tie positions', status: 'guidance', spec: '§18',
     sources: ['hbf', 'complianceSheet'],
@@ -363,6 +408,14 @@ export const DEFAULTS = {
   birdcageFirstLiftMaxMm: 2500,
   birdcageLiftMaxMm: 2000,
   birdcageMaxPlanMm: 20000,
+
+  // Loading bay (LB1-LB8), public TG20:21 Operational Guide overview and §12.
+  loadingBayBoardsAcross: { 8: [6, 2], 10: [3, 4, 3] } as Record<8 | 10, number[]>,
+  loadingBayBaysWithoutBeams: 4,
+  loadingBayMaxBayWithoutBeamsMm: 900,
+  loadingBayBoardTransomMaxMm: 300,
+  loadingBaySoleBoardsPerPlate: 2,
+  loadingBayMaxLoadKnM2: 10,
 
 };
 

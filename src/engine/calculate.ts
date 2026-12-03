@@ -58,6 +58,14 @@ export function validate(input: JobInput): string[] {
     e.push('Maximum bay length must be between 0.6m and 3m.');
   if (input.bayCount !== undefined && (!Number.isInteger(input.bayCount) || input.bayCount < 1 || input.bayCount > 60))
     e.push('Number of bays must be a whole number from 1 to 60.');
+  if (input.hopUps !== undefined) {
+    if (!Array.isArray(input.hopUps) || input.hopUps.length > 10) e.push('At most 10 hop-ups are supported.');
+    else input.hopUps.forEach((h, k) => {
+      if (!num(h.lengthMm) || h.lengthMm < 1000) e.push(`Hop-up ${k + 1}: length must be at least 1m.`);
+      else if (num(input.lengthMm) && h.lengthMm >= input.lengthMm) e.push(`Hop-up ${k + 1}: a hop-up is shorter than the run (${(input.lengthMm / 1000).toFixed(2)}m).`);
+      if (h.liftHeightMm !== undefined && (!num(h.liftHeightMm) || h.liftHeightMm < 500 || h.liftHeightMm > 4000)) e.push(`Hop-up ${k + 1}: lift height must be between 0.5m and 4m.`);
+    });
+  }
   if (input.hatchPlan?.some((h) => !Number.isInteger(h.lift) || h.lift < 1 || h.lift > input.lifts || (h.end !== 'left' && h.end !== 'right') || (h.access !== undefined && h.access !== 'front' && h.access !== 'stop-end' && h.access !== 'internal')))
     e.push('Each lift ladder must be on a lift that exists, at the left or right end, coming in from the front, a stop end, or through the lift.');
   if (input.braces?.boarded && !['double-swivel', 'swivel-swivel'].includes(input.braces.boarded))
@@ -67,7 +75,7 @@ export function validate(input: JobInput): string[] {
   return e;
 }
 
-export function calculate(input: JobInput, overrides: Partial<Params> = {}): CalcResult {
+function calculateCore(input: JobInput, overrides: Partial<Params> = {}): CalcResult {
   const P: Params = { ...DEFAULTS, ...overrides };
   const errors = validate(input);
   if (errors.length) return { ok: false, errors, components: [], gearList: [], flags: [], rulesUsed: [] };
@@ -560,7 +568,7 @@ export function calculate(input: JobInput, overrides: Partial<Params> = {}): Cal
         { lift, ...(grp.every((b) => b.hatch) ? { end: hEnd } : {}) });
     }
     if (hatchHere && shortFt !== undefined)
-      add({ kind: 'equipment', role: 'ladder-hatch', position: { lift, end: hEnd }, ruleId: 'A8-hatch-unit',
+      add({ kind: 'equipment', role: 'ladder-hatch', position: { lift, end: hEnd, access: 'internal' }, ruleId: 'A8-hatch-unit',
         reason: `Lift ${lift}: ladder hatch opening at the ${hEnd} end for the ladder from below.` });
 
     // 10. Toe boards
@@ -707,7 +715,7 @@ export function calculate(input: JobInput, overrides: Partial<Params> = {}): Cal
     if (frontOpening || stopEndOpen) {
       const end = accessEnd!;
       const endI = end === 'left' ? 0 : nPairs - 1;
-      const haloPos = { lift, end, row: 'outside' as Row };
+      const haloPos = { lift, end, row: 'outside' as Row, access: (frontOpening ? 'front' : 'stop-end') as 'front' | 'stop-end' };
       const where = frontOpening ? `front, ${end} end` : `${end} stop end`;
       // Front ladder: front tube parallel to the face across the ladder. Stop-end ladder: front tube across
       // the stop end, reaching both end standards (returns fix to the outside and inside end standard).
@@ -867,12 +875,12 @@ export function calculate(input: JobInput, overrides: Partial<Params> = {}): Cal
     const { req, m } = ladderStock(rise);
     if (m === undefined) flag({ level: 'unsupported', ruleId: 'A6-ladders', message: `Ground ladder to lift ${landing} needs ${fmtM(req)}: longer than stock ladders.` });
     else
-      add({ kind: 'equipment', role: 'ladder', stockM: m, position: { lift: landing, end: groundEnd }, ruleId: 'A6-ladders',
+      add({ kind: 'equipment', role: 'ladder', stockM: m, position: { lift: landing, end: groundEnd, ...(accessAt[landing] ? { access: accessAt[landing].kind } : {}) }, ruleId: 'A6-ladders',
         reason: `Ground to lift ${landing} landing (${fmtM(rise)}): ${fmtM(rise)} ÷ sin ${P.ladderAngleDeg}° + ${fmtM(P.ladderProjectionMm)} projection = ${fmtM(req)} → ${m}m ladder.` });
     if (landing > 1)
       flag({ level: 'info', ruleId: 'A1-landing', message: `Ladder goes straight to lift ${landing}; no gate at the bypassed unboarded lift(s) below.` });
     if (accessAt[landing]?.kind !== 'internal') {
-      add({ kind: 'equipment', role: 'ladder-gate', position: { lift: landing, end: groundEnd }, ruleId: 'A2-gate',
+      add({ kind: 'equipment', role: 'ladder-gate', position: { lift: landing, end: groundEnd, ...(accessAt[landing] ? { access: accessAt[landing].kind } : {}) }, ruleId: 'A2-gate',
         reason: `One gate at the ${frontEnd ? 'front' : 'stop-end'} ladder access on lift ${landing}.` });
       // A8: only the ground ladder gets an 8ft support tube.
       const supId = add({ kind: 'tube', role: 'ladder-support-tube', stockFt: P.ladderSupportTubeFt, lengthMm: ftToMm(P.ladderSupportTubeFt),
@@ -908,7 +916,7 @@ export function calculate(input: JobInput, overrides: Partial<Params> = {}): Cal
         continue;
       }
       const how = accTo.kind === 'internal' ? 'through the hatch' : accTo.kind === 'front' ? `to the front gate (${accTo.end} end)` : `to the ${accTo.end} stop-end gate`;
-      add({ kind: 'equipment', role: 'ladder', stockM: mm, position: { lift: to, end: accTo.end }, ruleId: 'A6-ladders',
+      add({ kind: 'equipment', role: 'ladder', stockM: mm, position: { lift: to, end: accTo.end, access: accTo.kind }, ruleId: 'A6-ladders',
         reason: `Lift ${from} to lift ${to} ${how} (${fmtM(r)} rise ÷ sin ${P.ladderAngleDeg}° + ${fmtM(P.ladderProjectionMm)}) = ${fmtM(rq)} → ${mm}m ladder.` });
       // Owner t67: ladders should ideally go at the opposite end to the one below. Same end is allowed, with an info note, not an error.
       const belowLift = [...Object.keys(accessAt).map(Number), landing].filter((l) => l < to && accessAt[l]).sort((a, b) => b - a)[0];
@@ -916,7 +924,7 @@ export function calculate(input: JobInput, overrides: Partial<Params> = {}): Cal
       if (below && below.end === accTo.end)
         flag({ level: 'info', ruleId: 'A6-ladders', message: `Lift ${to} ladder is at the same end as the one below. Ideally use the opposite end.` });
       if (accTo.kind !== 'internal') {
-        add({ kind: 'equipment', role: 'ladder-gate', position: { lift: to, end: accTo.end }, ruleId: 'A2-gate',
+        add({ kind: 'equipment', role: 'ladder-gate', position: { lift: to, end: accTo.end, access: accTo.kind }, ruleId: 'A2-gate',
           reason: `One gate at the ${accTo.kind === 'front' ? 'front' : 'stop-end'} ladder access on lift ${to}.` });
         if (accTo.kind === 'stop-end')
           flag({ level: 'info', ruleId: 'A4-stop-end-access',
@@ -1014,4 +1022,55 @@ export function calculate(input: JobInput, overrides: Partial<Params> = {}): Cal
   for (const id of rulesUsed) if (!RULE_BY_ID[id]) throw new Error(`Unknown rule id ${id}`);
   const gearList = buildGearList(components);
   return { ok: true, errors: [], geometry, components, gearList, flags, rulesUsed };
+}
+
+/**
+ * Independent scaffold, plus hop-ups (owner t101). Each hop-up is counted like one extra boarded lift of its own
+ * length: the Independent rules are run on a one-lift scaffold of that length, and everything it needs above the
+ * existing scaffold is added (no base plates, sole boards, kicker, ladder or ties of its own).
+ */
+export function calculate(input: JobInput, overrides: Partial<Params> = {}): CalcResult {
+  const main = calculateCore(input, overrides);
+  if (!main.ok || !input.hopUps?.length) return main;
+  const topHeight = input.liftHeightsMm?.[input.lifts - 1] || (overrides.liftHeightMm ?? DEFAULTS.liftHeightMm);
+  const components: Component[] = [...main.components];
+  const flags: Flag[] = [...main.flags];
+  const fmt = (mm: number) => `${(mm / 1000).toFixed(2)}m`;
+  const dropped: ComponentRole[] = ['base-plate', 'sole-board'];
+  for (let k = 0; k < input.hopUps.length; k++) {
+    const h = input.hopUps[k];
+    const sub = calculateCore({
+      lengthMm: h.lengthMm, duty: input.duty, lifts: 1, liftHeightsMm: [h.liftHeightMm ?? topHeight],
+      kickerWanted: false, kickerHeightMm: 0, boardedLifts: [1],
+      outsideBoards: input.outsideBoards, insideBoards: input.insideBoards, ladder: 'none',
+      ...(input.rowSpacingMm !== undefined ? { rowSpacingMm: input.rowSpacingMm } : {}),
+      ...(input.maxBayMm !== undefined ? { maxBayMm: input.maxBayMm } : {}),
+      ...(input.insideGapMm !== undefined ? { insideGapMm: input.insideGapMm } : {}),
+      ...(input.insideRailMethod ? { insideRailMethod: input.insideRailMethod } : {}),
+      ...(input.cladding ? { cladding: input.cladding } : {}),
+      ...(input.braces ? { braces: input.braces } : {}),
+      scaffSteps: false, tiesWanted: false, extras: [],
+    }, overrides);
+    if (!sub.ok) return { ok: false, errors: sub.errors.map((m) => `Hop-up ${k + 1}: ${m}`), components: [], gearList: [], flags: [], rulesUsed: [] };
+    const idMap = new Map<string, string>();
+    const mine = sub.components.filter((c) => !dropped.includes(c.role));
+    for (const c of mine) idMap.set(c.id, `hop${k + 1}-${c.id}`);
+    for (const c of mine) {
+      components.push({
+        ...c,
+        id: idMap.get(c.id)!,
+        ...(c.connects ? { connects: c.connects.map((x) => idMap.get(x) ?? x) } : {}),
+        position: { ...c.position, hopUp: k + 1 },
+        reason: `Hop-up ${k + 1} (${fmt(h.lengthMm)}): ${c.reason ?? ''}`,
+      });
+    }
+    for (const f of sub.flags)
+      if (f.level === 'warning' && /^(L7|B3)/.test(f.ruleId ?? '')) flags.push({ ...f, message: `Hop-up ${k + 1}: ${f.message}` });
+    flags.push({ level: 'info', ruleId: 'HU1-hop-up',
+      message: `Hop-up ${k + 1}: ${fmt(h.lengthMm)} long, counted as one extra boarded lift of ${fmt(h.liftHeightMm ?? topHeight)} (standards, ledgers, transoms, boards, guardrails, toe boards, braces for its length; no base plates, ladder or ties of its own).` });
+  }
+  flags.push({ level: 'warning', ruleId: 'HU1-hop-up',
+    message: 'Hop-ups: stability, ties and the extra height above the top lift are not checked. They are counted as a lift of their own length, and are not drawn in the sketches.' });
+  const rulesUsed = [...new Set(components.map((c) => c.ruleId).concat(flags.map((f) => f.ruleId).filter(Boolean) as string[]))];
+  return { ...main, components, flags, rulesUsed, gearList: buildGearList(components) };
 }
