@@ -87,5 +87,9 @@ come from the owner.
 ## What is not covered yet
 
 Corners and returns, staircases (design needed: worked out from the drawing, no gear counted), full cantilever scaffolds (design needed), the cantilever fan itself, loading bay beams, façade and plan bracing, ties and the gate, birdcage bracing, ties, access and maximum heights (the public TG20 material does not give them; they are flagged, not counted), tie design (positions are only estimated), raker design, short access
-handrails and inside-board handrails, intermediate kicker handrails, drawing upload, PDF export,
+handrails and inside-board handrails, intermediate kicker handrails, PDF export, a reader for hand-drawn or very faint drawings (the drawing reader needs a clear drawing and your own free Google key),
 sign-in, sharing, pricing, and 2D/3D drawings. See `QUESTIONS.md`.
+
+## Drawing reader
+
+Page 1 → Settings: paste a free Google Gemini key (kept in this browser's localStorage on the phone only, sent only to Google in a request header, never saved in a job). Uploading a drawing then sends it from the browser straight to `gemini-2.5-flash` with a JSON prompt. Page 2 is prefilled with what the drawing shows, marked "from drawing"; anything not shown (or outside a sensible range) is left blank and marked "not on drawing". Lengths are converted in code, never by the model. Drawings are sent to Google.

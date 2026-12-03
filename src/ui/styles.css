@@ -346,3 +346,19 @@ a.btn:not(.whatsapp):not(.dark):not(.primary) { color: var(--fg); }
 .not-calculated { margin: 0; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--card); font-weight: 600; }
 
 .empty.not-calculated { text-transform: none; font-size: 16px; }
+
+/* Drawing reader (owner t109) */
+.src { display: inline-block; margin-left: 6px; padding: 1px 6px; border-radius: 2px; font: 10px var(--mono); text-transform: none; letter-spacing: 0; vertical-align: 1px; }
+.src-drawing { background: hsl(142 60% 90%); color: hsl(142 70% 22%); }
+.src-missing { background: hsl(43 96% 88%); color: hsl(30 90% 25%); }
+.reader-row { margin-top: 12px; }
+.reading { margin-top: 14px; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--card); font-size: 13px; }
+.reading-head { margin: 0 0 8px; }
+.reading-list, .reading-missing ul { list-style: none; margin: 0; padding: 0; }
+.reading-list li { display: flex; justify-content: space-between; gap: 12px; padding: 4px 0; border-top: 1px solid var(--border); }
+.reading-list li span { color: var(--muted-fg); }
+.reading-list li b { font-family: var(--mono); font-weight: 600; text-align: right; }
+.reading-missing { margin-top: 10px; padding: 8px 10px; background: hsl(43 96% 94%); border-left: 3px solid hsl(43 96% 52%); }
+.reading-sub { margin: 0 0 6px; font-weight: 600; }
+.reading-missing li { padding: 3px 0; }
+.reading-missing li span { color: var(--muted-fg); }

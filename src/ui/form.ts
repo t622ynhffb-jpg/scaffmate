@@ -1,3 +1,4 @@
+import type { DrawingReading } from './reader';
 import { birdcageBayPlan, equalBays, loadingBayPlan, planMaxBay, resolveCladding, type BirdcageBoarding, type BirdcageInput, type BirdcageLocation, type BirdcageStability, type BoardedBraceChoice, type CantileverKind, type Cladding, type HopUp, type LoadingBayInput, type Duty, type JobInput, type LadderPosition, type LiftAccess, type UnboardedBraceChoice } from '../engine';
 
 
@@ -110,6 +111,8 @@ export interface FormState {
   reference: string;
   address: string;
   drawing: Drawing | null;
+  /** What the drawing reader filled in and what it could not find (owner t109). Null when no drawing was read. */
+  reading: DrawingReading | null;
   scaffoldType: ScaffoldType;
   duty: Duty | '';
   lengthMm: string;
@@ -348,7 +351,7 @@ export const EXTRA_ITEMS = [
 export const RECOMMENDED_LIFT_M = '2';
 
 export const blankForm = (): FormState => ({
-  jobName: '', customer: '', reference: '', address: '', drawing: null, scaffoldType: 'independent', duty: '', lengthMm: '', widthMm: '', lengthUnit: 'ft',
+  jobName: '', customer: '', reference: '', address: '', drawing: null, reading: null, scaffoldType: 'independent', duty: '', lengthMm: '', widthMm: '', lengthUnit: 'ft',
   bcLocation: 'inside', bcStability: 'freestanding', bcStabilityLength: 'tied', bcStabilityWidth: 'freestanding', bcBoarding: 'top', bcPerimeterLift: '',
   cantileverKind: 'hop-ups', hopUps: [], lbBeams: 'without', lbWidth: '8', lbBays: '', lbPlatformLift: '',
   outsideBoards: '', insideBoards: '', rowSpacingMm: '', maxBayM: '', bayCount: '', lifts: '', kickerMm: '', kickerWanted: true, liftHeightM: RECOMMENDED_LIFT_M, liftHeightsM: '',
@@ -382,6 +385,7 @@ export function normalizeForm(raw: unknown): FormState {
     // Old saved jobs had no lift height default: keep theirs, blank stays blank so nothing changes behind their back.
     liftHeightM: typeof f.liftHeightM === 'string' ? f.liftHeightM : base.liftHeightM,
     drawing: f.drawing && typeof f.drawing === 'object' && typeof f.drawing.dataUrl === 'string' ? f.drawing : null,
+    reading: f.reading && typeof f.reading === 'object' && Array.isArray((f.reading as DrawingReading).items) && Array.isArray((f.reading as DrawingReading).missing) && typeof (f.reading as DrawingReading).values === 'object' ? f.reading : null,
     liftLadders: f.liftLadders && typeof f.liftLadders === 'object' ? f.liftLadders : {},
     bracesBoarded: f.bracesBoarded === 'double-swivel' ? 'double-swivel' : 'swivel-swivel',
     bracesUnboarded: f.bracesUnboarded === 'swivel-swivel' || f.bracesUnboarded === 'double-swivel' ? f.bracesUnboarded : 'double-double',

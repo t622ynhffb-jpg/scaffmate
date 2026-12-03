@@ -1,0 +1,401 @@
+/**
+ * Drawing reader (owner t109, t110): sends the uploaded drawing from the browser straight to the Google Gemini API
+ * and turns the answer into page 2 values.
+ *
+ * Rules:
+ *  - The key lives in localStorage on this phone only. It is sent only to Google, in a request header. It is never put
+ *    in a URL, a saved job, a log line or an error message.
+ *  - Nothing is invented. A value the drawing does not show, or that is outside a sensible range, is left BLANK and flagged.
+ *  - Lengths come back as number + unit and are converted here in code, never by the model.
+ */
+import type { CantileverKind, Duty, LadderPosition } from '../engine';
+import { fromGapMm, fromMm, mmString, parseLiftAccess, type FormState, type LengthUnit, type LiftLadder, type ScaffoldType } from './form';
+
+export const GEMINI_MODEL = 'gemini-2.5-flash';
+export const GEMINI_URL = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`;
+export const KEY_STORAGE = 'scaffmate.geminiKey.v1';
+export const SENT_TO_GOOGLE = 'Drawings are sent to Google to be read. Do not upload anything you are not allowed to share.';
+
+/* ---- key (this phone only) ---- */
+export const loadKey = (): string => {
+  try { return (localStorage.getItem(KEY_STORAGE) ?? '').trim(); } catch { return ''; }
+};
+export function saveKey(key: string): boolean {
+  try {
+    const k = key.trim();
+    if (k) localStorage.setItem(KEY_STORAGE, k); else localStorage.removeItem(KEY_STORAGE);
+    return true;
+  } catch { return false; }
+}
+
+/* ---- the request ---- */
+export const PROMPT = `You are reading a UK tube-and-fitting scaffold drawing (a photo, screenshot or PDF) for a scaffolder.
+Copy only what is printed or clearly drawn on it. Do NOT guess, do NOT calculate, do NOT use typical or default values, and do NOT fill a gap from the other values.
+If the drawing does not show something, or you cannot read it, use null (and list it in "unreadable" when it is there but illegible).
+Reply with ONE JSON object and nothing else, with exactly these keys:
+
+{
+  "scaffold_type": "independent" | "staircase" | "birdcage" | "cantilever" | "loading-bay" | "other" | null,
+  "cantilever_kind": "hop-ups" | "inner" | "fan" | "full" | null,
+  "duty": "very-light" | "light" | "general" | "heavy" | null,
+  "drawing_unit": "ft" | "m" | null,
+  "length": MEASURE | null,
+  "width": MEASURE | null,
+  "lifts": integer | null,
+  "kicker_height": MEASURE | null,
+  "lift_height": MEASURE | null,
+  "lift_heights": [MEASURE, ...] | null,
+  "boarded_lifts": [integer, ...] | null,
+  "outside_boards": integer | null,
+  "inside_boards": integer | null,
+  "gap_from_structure": MEASURE | null,
+  "ground_ladder": "front-left" | "front-right" | "stop-end-left" | "stop-end-right" | "internal" | "none" | null,
+  "lift_ladders": [{ "lift": integer, "position": "front-left" | "front-right" | "stop-end-left" | "stop-end-right" | "internal" }, ...] | null,
+  "ties": integer | null,
+  "cladding": "none" | "netting" | "sheeting" | "tins" | null,
+  "hop_ups": [MEASURE, ...] | null,
+  "loading_bay_beams": "with" | "without" | null,
+  "loading_bay_boards_wide": 8 | 10 | null,
+  "loading_bay_bays": integer | null,
+  "other_details": [string, ...],
+  "unreadable": [string, ...]
+}
+
+MEASURE is { "value": number, "unit": "mm" | "m" | "ft" | "in" } exactly as written on the drawing.
+Feet and inches such as 12'6" must be given in inches only: { "value": 150, "unit": "in" }.
+Meanings: "length" is the overall length of the run, end to end. "width" is the overall plan width (birdcage or loading bay only).
+"lifts" counts the working lifts above the kicker or foot lift, not the kicker. "kicker_height" is the low first lift at the base.
+"lift_heights" is each lift's height from the one below, bottom to top, only if every lift is given. "lift_height" is one height for all lifts, only if the drawing says so.
+"ground_ladder" is where the ladder from the ground comes in. "boarded_lifts" are the lift numbers that are boarded.
+"other_details" is anything else on the drawing a scaffolder should know that the keys above do not cover (loads, notes, ties, rakers, hoists, access, ground conditions, title, scale), each as a short plain sentence copied from the drawing.`;
+
+export class ReaderError extends Error {
+  constructor(message: string, readonly kind: 'key' | 'quota' | 'busy' | 'network' | 'reply' | 'file' | 'other' = 'other') {
+    super(message);
+    this.name = 'ReaderError';
+  }
+}
+
+/** Split a data URL into mime type and base64 (no network, no key). */
+export function splitDataUrl(dataUrl: string): { mime: string; data: string } | undefined {
+  const m = /^data:([^;,]+)(?:;[^,]*)?;base64,(.+)$/s.exec(dataUrl);
+  return m ? { mime: m[1], data: m[2] } : undefined;
+}
+
+type FetchLike = (url: string, init: { method: string; headers: Record<string, string>; body: string }) => Promise<{ ok: boolean; status: number; json: () => Promise<unknown> }>;
+
+/** Turn a failed Google reply into a plain message. Never contains the key. */
+export function explainFailure(status: number, body: unknown): ReaderError {
+  const err = (body as { error?: { status?: string; message?: string } } | undefined)?.error;
+  const code = err?.status ?? '';
+  const msg = (err?.message ?? '').toLowerCase();
+  if (status === 429 || code === 'RESOURCE_EXHAUSTED') {
+    return new ReaderError('Google says the free quota is used up (too many drawings in a short time, or the daily limit). Wait a minute and try again, or try tomorrow. Nothing was filled in.', 'quota');
+  }
+  if (status === 401 || status === 403 || code === 'PERMISSION_DENIED' || code === 'UNAUTHENTICATED' || msg.includes('api key')) {
+    return new ReaderError('Google did not accept the key. Check it in Settings: paste it again, with no spaces. Nothing was filled in.', 'key');
+  }
+  if (status === 400) return new ReaderError('Google could not read that file (try a clearer photo or a screenshot). Nothing was filled in.', 'file');
+  if (status === 503 || status === 500 || status === 502 || status === 504 || code === 'UNAVAILABLE') {
+    return new ReaderError('Google is busy right now. Try again in a minute. Nothing was filled in.', 'busy');
+  }
+  return new ReaderError(`Google sent back an error (${status}). Nothing was filled in.`, 'other');
+}
+
+/** Pull the JSON object out of a Gemini reply. */
+export function parseReply(body: unknown): unknown {
+  const b = body as { candidates?: { content?: { parts?: { text?: string }[] }; finishReason?: string }[]; promptFeedback?: { blockReason?: string } } | undefined;
+  const parts = b?.candidates?.[0]?.content?.parts;
+  const text = (parts ?? []).map((p) => p.text ?? '').join('').trim();
+  if (!text) {
+    throw new ReaderError(b?.promptFeedback?.blockReason
+      ? 'Google would not read that drawing. Nothing was filled in.'
+      : 'Google sent back nothing for that drawing. Try again or a clearer photo. Nothing was filled in.', 'reply');
+  }
+  const cleaned = text.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
+  try {
+    const v = JSON.parse(cleaned);
+    if (!v || typeof v !== 'object' || Array.isArray(v)) throw new Error('not an object');
+    return v;
+  } catch {
+    throw new ReaderError('Google\'s reply could not be understood. Try again. Nothing was filled in.', 'reply');
+  }
+}
+
+/** Send the drawing to Gemini and return the raw reading. Throws ReaderError with a plain-English message. */
+export async function readDrawingWithGemini(
+  key: string,
+  drawing: { dataUrl: string; type: string },
+  fetchImpl: FetchLike = (url, init) => fetch(url, init) as unknown as ReturnType<FetchLike>,
+): Promise<unknown> {
+  if (!key.trim()) throw new ReaderError('No Google key set. Add it in Settings on page 1.', 'key');
+  const file = splitDataUrl(drawing.dataUrl);
+  if (!file || !(file.mime.startsWith('image/') || file.mime === 'application/pdf')) {
+    throw new ReaderError('The drawing reader can read photos, screenshots and PDFs only.', 'file');
+  }
+  const body = {
+    contents: [{ role: 'user', parts: [{ text: PROMPT }, { inline_data: { mime_type: file.mime, data: file.data } }] }],
+    generationConfig: { responseMimeType: 'application/json', temperature: 0 },
+  };
+  let res: Awaited<ReturnType<FetchLike>>;
+  try {
+    res = await fetchImpl(GEMINI_URL, {
+      method: 'POST',
+      // The key goes in this header only: never in the address.
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key.trim() },
+      body: JSON.stringify(body),
+    });
+  } catch {
+    throw new ReaderError('Could not reach Google. Check the signal and try again. Nothing was filled in.', 'network');
+  }
+  let json: unknown;
+  try { json = await res.json(); } catch { json = undefined; }
+  if (!res.ok) throw explainFailure(res.status, json);
+  return parseReply(json);
+}
+
+/* ---- from the reading to page 2 ---- */
+export interface ReadingItem { key: string; label: string; text: string }
+export interface ReadingMissing { key: string; label: string; note: string; /** JSON of what the field held when flagged: the flag shows until it changes. */ was: string }
+export interface DrawingReading {
+  at: string;
+  model: string;
+  /** Form key -> JSON of the value put there. A marker shows only while the field still holds exactly this. */
+  values: Record<string, string>;
+  items: ReadingItem[];
+  missing: ReadingMissing[];
+  details: string[];
+  unreadable: string[];
+}
+
+const MM_PER_UNIT: Record<string, number> = { mm: 1, m: 1000, ft: 304.8, in: 25.4 };
+type Raw = Record<string, unknown>;
+
+/** MEASURE to mm, or undefined if it is not a clean number + known unit. */
+export function measureMm(v: unknown): number | undefined {
+  if (!v || typeof v !== 'object') return undefined;
+  const { value, unit } = v as { value?: unknown; unit?: unknown };
+  if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) return undefined;
+  const per = typeof unit === 'string' ? MM_PER_UNIT[unit.toLowerCase()] : undefined;
+  return per === undefined ? undefined : value * per;
+}
+const asInt = (v: unknown): number | undefined => (typeof v === 'number' && Number.isInteger(v) ? v : undefined);
+const oneOf = <T extends string>(v: unknown, list: readonly T[]): T | undefined => (typeof v === 'string' && (list as readonly string[]).includes(v) ? (v as T) : undefined);
+const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((s): s is string => typeof s === 'string' && s.trim() !== '').map((s) => s.trim()) : []);
+
+const TYPES = ['independent', 'staircase', 'birdcage', 'cantilever', 'loading-bay', 'other'] as const;
+const KINDS = ['hop-ups', 'inner', 'fan', 'full'] as const;
+const DUTIES = ['very-light', 'light', 'general', 'heavy'] as const;
+const LADDERS = ['front-left', 'front-right', 'stop-end-left', 'stop-end-right', 'internal', 'none'] as const;
+const LIFT_LADDERS = ['front-left', 'front-right', 'stop-end-left', 'stop-end-right', 'internal'] as const;
+const CLAD = ['none', 'netting', 'sheeting', 'tins'] as const;
+const TYPE_LABEL: Record<string, string> = { independent: 'Independent', staircase: 'Staircase', birdcage: 'Birdcage', cantilever: 'Cantilever', 'loading-bay': 'Loading bay', other: 'Other' };
+const POS_LABEL: Record<string, string> = { 'front-left': 'front, left end', 'front-right': 'front, right end', 'stop-end-left': 'left stop end', 'stop-end-right': 'right stop end', internal: 'through the lift (hatch)', none: 'no ladder' };
+
+/** Sensible ranges in mm. A reading outside one is not used (blank + flagged), never clamped. */
+const RANGE = {
+  length: [500, 500_000], width: [500, 100_000], kicker: [50, 1500], lift: [300, 4000], gap: [0, 1500], hop: [300, 500_000],
+} as const;
+
+/**
+ * Apply a raw reading to the form. Only values that are clean and in range are set; every other page 2 value that matters is
+ * left as it is if the drawing said nothing, or blanked where the app would otherwise have shown a default, and flagged.
+ */
+export function applyReading(form: FormState, raw: unknown, now: Date = new Date()): { form: FormState; reading: DrawingReading } {
+  const r: Raw = raw && typeof raw === 'object' ? (raw as Raw) : {};
+  const f: FormState = { ...form };
+  const values: Record<string, string> = {};
+  const items: ReadingItem[] = [];
+  const missing: ReadingMissing[] = [];
+  const unitOf = (): LengthUnit => f.lengthUnit;
+  const show = (mm: number) => `${fromMm(mm, unitOf())}${unitOf()}`;
+  const put = <K extends keyof FormState>(key: K, value: FormState[K], label: string, text: string) => {
+    (f as unknown as Record<string, unknown>)[key] = value;
+    values[key] = JSON.stringify(value);
+    items.push({ key, label, text });
+  };
+  const miss = (key: string, label: string, note: string) => missing.push({ key, label, note, was: JSON.stringify((f as unknown as Record<string, unknown>)[key]) });
+  const noteOf = (reason: 'absent' | 'range', what?: string) => (reason === 'absent' ? 'Not on the drawing. Left blank: fill it in.' : `Read as ${what}, which is outside the usual range. Left blank: check the drawing.`);
+
+  const unit = oneOf(r.drawing_unit, ['ft', 'm'] as const);
+  if (unit) f.lengthUnit = unit;
+
+  // Type
+  const type = oneOf(r.scaffold_type, TYPES);
+  if (type) put('scaffoldType', type as ScaffoldType, 'Scaffold type', TYPE_LABEL[type]);
+  else miss('scaffoldType', 'Scaffold type', 'Not on the drawing. Left as it was: check it.');
+  const t = f.scaffoldType;
+  const kind = oneOf(r.cantilever_kind, KINDS);
+  if (t === 'cantilever') {
+    if (kind) put('cantileverKind', kind as CantileverKind, 'Kind of cantilever', kind);
+    else miss('cantileverKind', 'Kind of cantilever', 'Not on the drawing. Left as it was: check it.');
+  }
+  const indep = t === 'independent' || t === 'cantilever' || t === 'staircase' || t === 'other';
+  const bc = t === 'birdcage';
+  const lb = t === 'loading-bay';
+
+  // Duty (a loading bay has none)
+  if (!lb) {
+    const duty = oneOf(r.duty, DUTIES);
+    if (duty) put('duty', duty as Duty, 'Load duty', ({ 'very-light': 'Very light duty', light: 'Light duty', general: 'General purpose', heavy: 'Heavy duty' } as Record<string, string>)[duty]);
+    else { f.duty = ''; miss('duty', 'Load duty', noteOf('absent')); }
+  }
+
+  const measure = (rawKey: string, key: 'lengthMm' | 'widthMm' | 'kickerMm' | 'insideGapMm', label: string, range: readonly [number, number], required: boolean) => {
+    const present = r[rawKey] !== null && r[rawKey] !== undefined;
+    const mm = measureMm(r[rawKey]);
+    if (mm !== undefined && mm >= range[0] && mm <= range[1]) {
+      const stored = mmString(mm);
+      put(key, stored, label, key === 'insideGapMm' ? `${fromGapMm(mm, unitOf() === 'ft' ? 'in' : 'mm')}${unitOf() === 'ft' ? 'in' : 'mm'}` : show(mm));
+    } else if (required || present) {
+      f[key] = '';
+      miss(key, label, present ? noteOf('range', mm !== undefined ? show(mm) : 'an unreadable value') : noteOf('absent'));
+    }
+  };
+  measure('length', 'lengthMm', 'Length', RANGE.length, true);
+  if (bc) measure('width', 'widthMm', 'Width', RANGE.width, true);
+  else if (r.width !== null && r.width !== undefined && !lb) measure('width', 'widthMm', 'Width', RANGE.width, false);
+  measure('kicker_height', 'kickerMm', lb || bc ? 'Foot lift height' : 'Kicker height', RANGE.kicker, true);
+
+  // Lifts and heights
+  const lifts = asInt(r.lifts);
+  if (lifts !== undefined && lifts >= 1 && lifts <= 20) {
+    put('lifts', String(lifts), 'Number of lifts', String(lifts));
+    const prev = Math.max(0, Math.floor(Number(form.lifts) || 0));
+    if (lifts !== prev) f.boardedLifts = Array.from({ length: lifts }, (_, i) => i + 1);
+  } else {
+    f.lifts = '';
+    miss('lifts', 'Number of lifts', lifts !== undefined ? noteOf('range', String(lifts)) : noteOf('absent'));
+  }
+  const nLifts = Math.max(0, Math.floor(Number(f.lifts) || 0));
+
+  const heights = Array.isArray(r.lift_heights) ? r.lift_heights.map(measureMm) : undefined;
+  const heightOk = (mm: number | undefined) => mm !== undefined && mm >= RANGE.lift[0] && mm <= RANGE.lift[1];
+  const metres = (mm: number) => String(Math.round(mm) / 1000);
+  const uniform = measureMm(r.lift_height);
+  f.liftHeightsM = '';
+  f.liftHeightM = '';
+  let heightsDone = false;
+  if (heights && nLifts > 0 && heights.length === nLifts && heights.every(heightOk)) {
+    put('liftHeightsM', heights.map((h) => metres(h!)).join(','), 'Lift heights', heights.map((h) => show(h!)).join(', '));
+    heightsDone = true;
+  } else if (heights && heights.length > 0) {
+    miss('liftHeightsM', 'Lift heights', 'The drawing gave lift heights that do not match the number of lifts, or are outside the usual range. Left blank: fill them in.');
+  }
+  if (heightOk(uniform)) {
+    put('liftHeightM', metres(uniform!), 'Lift height', show(uniform!));
+  } else if (!heightsDone) {
+    miss('liftHeightM', 'Lift height', r.lift_height !== null && r.lift_height !== undefined ? noteOf('range', uniform !== undefined ? show(uniform) : 'an unreadable value') : noteOf('absent'));
+  }
+
+  // Boarded lifts
+  const boarded = Array.isArray(r.boarded_lifts) ? r.boarded_lifts.map(asInt) : undefined;
+  if (!lb && !bc) {
+    if (boarded && boarded.length > 0 && nLifts > 0 && boarded.every((l) => l !== undefined && l >= 1 && l <= nLifts)) {
+      const list = [...new Set(boarded as number[])].sort((a, b) => a - b);
+      put('boardedLifts', list, 'Boarded lifts', list.join(', '));
+    } else {
+      miss('boardedLifts', 'Boarded lifts', 'Not on the drawing. All lifts are shown as boarded: check which are.');
+    }
+  }
+
+  // Boards
+  if (indep && t !== 'staircase' && t !== 'other') {
+    const board = (rawKey: string, key: 'outsideBoards' | 'insideBoards', label: string) => {
+      const n = asInt(r[rawKey]);
+      if (n !== undefined && n >= (key === 'insideBoards' ? 0 : 1) && n <= 8) put(key, String(n), label, String(n));
+      else { f[key] = ''; miss(key, label, n !== undefined ? noteOf('range', String(n)) : noteOf('absent')); }
+    };
+    board('outside_boards', 'outsideBoards', 'Outside boards');
+    board('inside_boards', 'insideBoards', 'Inside boards');
+    // The gap is only worth flagging when it is there.
+    measure('gap_from_structure', 'insideGapMm', 'Gap from structure', RANGE.gap, false);
+    if (r.gap_from_structure === null || r.gap_from_structure === undefined) {
+      f.insideGapMm = '';
+      miss('insideGapMm', 'Gap from structure', 'Not on the drawing. Left blank: fill it in if there is a gap.');
+    }
+
+    // Ladders
+    const ground = oneOf(r.ground_ladder, LADDERS);
+    if (ground) put('ladder', ground as LadderPosition, 'Ground ladder', POS_LABEL[ground]);
+    else { f.ladder = ''; miss('ladder', 'Ground ladder', noteOf('absent')); }
+    if (Array.isArray(r.lift_ladders) && nLifts > 0) {
+      const ll: Record<string, LiftLadder> = {};
+      const parts: string[] = [];
+      for (const e of r.lift_ladders as Raw[]) {
+        const lift = asInt(e?.lift);
+        const pos = oneOf(e?.position, LIFT_LADDERS);
+        if (lift === undefined || lift < 2 || lift > nLifts || !pos) continue;
+        const a = pos === 'internal' ? { access: 'internal' as const, end: undefined } : parseLiftAccess(pos);
+        ll[String(lift)] = pos === 'internal' ? { on: true, end: 'left', access: 'internal', endManual: false } : { on: true, end: a.end!, access: a.access, endManual: true };
+        parts.push(`lift ${lift}: ${POS_LABEL[pos]}`);
+      }
+      if (parts.length) { f.liftLadders = ll; put('liftLadders', ll, 'Ladders above the first', parts.join('; ')); }
+    }
+
+    // Hop-ups
+    const hops = Array.isArray(r.hop_ups) ? r.hop_ups.map(measureMm) : [];
+    const goodHops = hops.filter((h): h is number => h !== undefined && h >= RANGE.hop[0] && h <= RANGE.hop[1]);
+    if (goodHops.length > 0 && goodHops.length === hops.length) {
+      put('hopUps', goodHops.map(mmString), 'Hop-ups', goodHops.map(show).join(', '));
+    } else if (hops.length > 0) {
+      miss('hopUps', 'Hop-ups', 'The drawing shows hop-ups but a length could not be read. Left as it was: check them.');
+    } else if (t === 'cantilever' && f.cantileverKind === 'hop-ups') {
+      miss('hopUps', 'Hop-ups', 'Not on the drawing. Add each hop-up length on page 2.');
+    }
+  }
+
+  // Ties and cladding
+  if (!lb) {
+    const ties = asInt(r.ties);
+    if (ties !== undefined && ties >= 0 && ties <= 1000) put('ties', String(ties), 'Ties', String(ties));
+    else { f.ties = ''; miss('ties', 'Ties', 'Not on the drawing. Left blank: the tie rule is used until you type a number.'); }
+    const clad = oneOf(r.cladding, CLAD);
+    if (clad) put('cladding', clad, 'Cladding', claddingLabelOf(clad));
+    else miss('cladding', 'Cladding', 'Not on the drawing. Left as it was (None unless you changed it): check it.');
+  }
+
+  // Loading bay
+  if (lb) {
+    const beams = oneOf(r.loading_bay_beams, ['with', 'without'] as const);
+    if (beams) put('lbBeams', beams, 'Beams', beams);
+    else miss('lbBeams', 'Beams', 'Not on the drawing. Left as it was: check it.');
+    const w = r.loading_bay_boards_wide;
+    if (w === 8 || w === 10) put('lbWidth', String(w) as '8' | '10', 'Boards wide', String(w));
+    else miss('lbWidth', 'Boards wide', 'Not on the drawing. Left as it was: check it.');
+    if (f.lbBeams === 'with') {
+      const bays = asInt(r.loading_bay_bays);
+      if (bays !== undefined && bays >= 1 && bays <= 50) put('lbBays', String(bays), 'Number of bays', String(bays));
+      else { f.lbBays = ''; miss('lbBays', 'Number of bays', noteOf('absent')); }
+    }
+  }
+
+  const designNeeded = t === 'staircase' || t === 'other' || (t === 'cantilever' && f.cantileverKind === 'full');
+  const flags = designNeeded ? missing.filter((m) => m.key === 'scaffoldType' || m.key === 'cantileverKind') : missing;
+  const designNote = designNeeded ? ['Design needed: worked out from the drawing. No gear is counted.'] : [];
+
+  const reading: DrawingReading = {
+    at: now.toISOString(),
+    model: GEMINI_MODEL,
+    values,
+    items,
+    missing: flags,
+    details: [...designNote, ...strings(r.other_details)],
+    unreadable: strings(r.unreadable),
+  };
+  f.reading = reading;
+  return { form: f, reading };
+}
+
+const claddingLabelOf = (c: string) => ({ none: 'None', netting: 'Debris netting', sheeting: 'Sheeting (monoflex)', tins: 'Tins' } as Record<string, string>)[c] ?? c;
+
+/** 'drawing' while the field still holds what the drawing gave; 'missing' while a flagged field is unchanged. Editing clears both. */
+export function fieldSource(form: FormState, key: string): 'drawing' | 'missing' | undefined {
+  const rd = form.reading;
+  if (!rd) return undefined;
+  const cur = JSON.stringify((form as unknown as Record<string, unknown>)[key]);
+  if (rd.values[key] !== undefined && rd.values[key] === cur) return 'drawing';
+  const m = rd.missing.find((x) => x.key === key);
+  if (m && m.was === cur) return 'missing';
+  return undefined;
+}
