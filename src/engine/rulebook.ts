@@ -146,11 +146,11 @@ export const RULES: Rule[] = [
     text: 'One stop-end toe board at each end of every boarded lift, long enough for the full platform width (5ft for 38in + 2 inside boards).' },
   { id: 'B7-hatch', title: 'Ladder hatch boards', status: 'confirmed', spec: '§16, §19, §20',
     sources: ['sg4p16', 'sg4p40'],
-    text: 'Each boarded lift the ladder passes up through: two full-length boards in the end board length are replaced (not added to) by two boards shortened by the 3ft opening (8ft → 5ft, 13ft → 10ft). Hatches alternate ends. Ladder traps must be protected (SG4:22 p16, Fig 67).' },
+    text: 'Each boarded lift the ladder passes up through: two full-length boards in the end board length are replaced (not added to) by short boards covering the remaining length after the 3ft opening, rounded up to stock, never undersized (owner t117: no 10ft boards for the ladder gap; 8ft → 5ft, 13ft → 5ft + 5ft, not 10ft). Hatches alternate ends. Ladder traps must be protected (SG4:22 p16, Fig 67).' },
   { id: 'B8-brc', title: 'BRCs (board retaining clips)', status: 'confirmed', spec: '§16; owner answer 1 Dec 2026 (t12)',
-    text: 'Owner: "a BRC (board clip) needs 1 every 2 as long as the board is shorter than 13. 13 don\'t need BRC". On each boarded lift, count the platform boards (outside and inside, including the shortened hatch boards) shorter than 13ft: BRCs = that count ÷ 2, rounded up. 13ft boards get none. Toe boards are not counted here; they get toe-board clips (B9).' },
-  { id: 'B9-toe-board-clips', title: 'Toe-board clips', status: 'confirmed', spec: '§14; owner answers 1 Dec 2026 (follow-up 7 and correction)',
-    text: 'Owner: "always toe board clips on all toe boards no matter what size" and "a toe board is 2 every 1 board". Every toe board on every boarded lift (outside, stop-end and the little sole board behind the ladder, any length) gets 2 toe-board clips. This replaces the earlier reading of 1 clip per 2 boards under 13ft. The spec has no clip rule.' },
+    text: 'Owner: "a BRC (board clip) needs 1 every 2 as long as the board is shorter than 13. 13 don\'t need BRC". On each boarded lift, count the platform boards (outside and inside, including the shortened hatch boards) shorter than 13ft: BRCs = that count ÷ 2, rounded up. 13ft boards get none. Toe boards are not counted here; they get wraps (B9).' },
+  { id: 'B9-toe-board-clips', title: 'Toe-board fixings (wraps)', status: 'confirmed', spec: '§14; owner t117 (supersedes 1 Dec 2026 clip rule)',
+    text: 'Owner t117: toe-board fixings "are just wraps", not toe-board clips. Every toe board on every boarded lift (outside, stop-end and the little sole board behind the ladder, any length) gets 2 wraps (the same 2-every-1-board count as before). A dropper already has its own wrap to the toe board (H4 / A10); that wrap is in addition to these two. Open question: whether a dropper wrap should count as one of the two.' },
 
   // ---- Handrails ------------------------------------------------------------
   { id: 'H1-outside-handrails', title: 'Outside double guardrails', status: 'confirmed', spec: '§12, §20',
@@ -387,6 +387,7 @@ export const DEFAULTS = {
   // Inside edge protection (H5)
   insideGapLimitMm: 225,
   assumedWallGapMm: 150, // T2: gap used for tie tubes when the gap to the building is not entered
+  tieWallAllowanceMm: 100, // T2 / owner t117: allowance at the wall for the anchor fitting (same 100mm as a brace end)
   // Toe boards (H4, B9)
   useButts: true, // owner: butts are short tubes cut to any length (not droppers: those stay 5ft)
   toeBoardEndAtStandardMm: 150, // a toe-board end within this of a standard is fixed to it

@@ -135,7 +135,7 @@ describe('what is counted: ledgers, transoms, standards, fittings', () => {
     const r = bc();
     const transoms = { length: runCount(r, 'board-transom', 3) };
     expect(transoms.length).toBeGreaterThan(0);
-    const wraps = r.components.filter((c) => c.role === 'wrap' && c.ruleId.startsWith('B') && c.position.lift === 3);
+    const wraps = r.components.filter((c) => c.role === 'wrap' && (c.ruleId === 'B1-board-support' || c.ruleId === 'B2-butt-joints') && c.position.lift === 3);
     expect(wraps).toHaveLength(transoms.length * (r.birdcage!.baysY.length + 1));
   });
 
@@ -306,11 +306,12 @@ describe('guardrails and toe boards use the existing rules', () => {
     expect(sideRuns('stop-end-intermediate-handrail')).toBe(guarded * 2);
   });
 
-  it('every toe board gets 2 toe-board clips, droppers only away from a standard', () => {
+  it('every toe board gets 2 wraps, droppers only away from a standard (owner t117)', () => {
     const r = bc({ boarding: 'full' });
     const toes = r.components.filter((c) => c.role === 'toe-board' || c.role === 'stop-end-toe-board');
     expect(toes.length).toBeGreaterThan(0);
-    expect(r.components.filter((c) => c.role === 'toe-board-clip')).toHaveLength(toes.length * 2);
+    expect(r.components.filter((c) => c.role === 'wrap' && c.ruleId === 'B9-toe-board-clips')).toHaveLength(toes.length * 2);
+    expect(r.components.filter((c) => c.role === 'toe-board-clip')).toHaveLength(0);
     for (const d of role(r, 'dropper')) expect(d.stockFt).toBe(5);
   });
 });

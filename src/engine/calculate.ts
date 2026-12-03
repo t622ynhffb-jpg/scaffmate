@@ -13,7 +13,7 @@
  */
 import { planMaxBay } from './bays';
 import { type BraceFittings, DEFAULTS, RULE_BY_ID, type Params } from './rulebook';
-import { EPS_MM, ftToMm, selectRun, shortestStock, totalMm } from './stock';
+import { EPS_MM, ftToMm, selectRun, shortBoardRun, shortestStock, totalMm } from './stock';
 import { resolveCladding, type CalcResult, type Component, type ComponentRole, type Flag, type Geometry, type JobInput, type Position } from './types';
 import { buildGearList } from './gearlist';
 
@@ -520,19 +520,20 @@ function calculateCore(input: JobInput, overrides: Partial<Params> = {}): CalcRe
     const hatchHere = hatchLifts.includes(lift);
     let hEnd = hatchEnd[lift];
     let hatchSegIdx = -1;
-    let shortFt: number | undefined;
-    const shortened = (segFt: number) => [...boardStock].sort((a, b) => b - a).find((s) => s <= segFt - P.hatchOpeningFt);
+    let shortPieces: number[] | undefined;
+    const hatchRemainMm = (segFt: number) => ftToMm(segFt) - ftToMm(P.hatchOpeningFt);
+    const shortFor = (segFt: number) => (hatchRemainMm(segFt) > EPS_MM ? shortBoardRun(hatchRemainMm(segFt), boardStock, P.maxTubeOverrunMm) : undefined);
     if (hatchHere) {
       const endSeg = (e: 'left' | 'right') => (e === 'left' ? 0 : segments.length - 1);
       const other = hEnd === 'left' ? 'right' : 'left';
-      if (shortened(segments[endSeg(hEnd)].ft) !== undefined) hatchSegIdx = endSeg(hEnd);
-      else if (shortened(segments[endSeg(other)].ft) !== undefined) {
+      if (shortFor(segments[endSeg(hEnd)].ft) !== undefined) hatchSegIdx = endSeg(hEnd);
+      else if (shortFor(segments[endSeg(other)].ft) !== undefined) {
         flag({ level: 'warning', ruleId: 'B7-hatch',
           message: `Lift ${lift}: the ${segments[endSeg(hEnd)].ft}ft board at the ${hEnd} end is too short for a ${P.hatchOpeningFt}ft hatch, so the hatch is at the ${other} end (hatches no longer alternate).` });
         hEnd = other;
         hatchSegIdx = endSeg(other);
       }
-      if (hatchSegIdx >= 0) shortFt = shortened(segments[hatchSegIdx].ft);
+      if (hatchSegIdx >= 0) shortPieces = shortFor(segments[hatchSegIdx].ft);
       else
         flag({ level: 'unsupported', ruleId: 'B7-hatch', message: `Lift ${lift}: a ${P.hatchOpeningFt}ft hatch does not fit in the end board lengths (${fmtRun(boardSel.pieces)}); hatch boards not calculated.` });
     }
@@ -544,11 +545,14 @@ function calculateCore(input: JobInput, overrides: Partial<Params> = {}): CalcRe
     for (let pos = 1; pos <= nPos; pos++) {
       const where = pos <= input.outsideBoards ? `outside platform position ${pos}` : `inside board ${pos - input.outsideBoards}`;
       segments.forEach((seg, k) => {
-        if (k === hatchSegIdx && hatchPositions.includes(pos) && shortFt !== undefined) {
-          const id = add({ kind: 'board', role: 'hatch-board', stockFt: shortFt, lengthMm: ftToMm(shortFt), requiredMm: ftToMm(seg.ft) - ftToMm(P.hatchOpeningFt), replacesFt: seg.ft,
-            position: { lift, boardPos: pos, xMm: seg.start, end: hEnd }, ruleId: 'B7-hatch',
-            reason: `Lift ${lift} ladder hatch (${hEnd} end): replaces a ${fmtFt(seg.ft)} board at ${where} with ${fmtFt(shortFt)}, leaving a ${P.hatchOpeningFt}ft opening.` });
-          hatchBoardIds.push(id);
+        if (k === hatchSegIdx && hatchPositions.includes(pos) && shortPieces !== undefined) {
+          const need = hatchRemainMm(seg.ft);
+          shortPieces.forEach((ft, i) => {
+            const id = add({ kind: 'board', role: 'hatch-board', stockFt: ft, lengthMm: ftToMm(ft), requiredMm: need, replacesFt: seg.ft,
+              position: { lift, boardPos: pos, xMm: seg.start, end: hEnd, note: shortPieces!.length > 1 ? `piece ${i + 1} of ${shortPieces!.length}` : undefined }, ruleId: 'B7-hatch',
+              reason: `Lift ${lift} ladder hatch (${hEnd} end): replaces a ${fmtFt(seg.ft)} board at ${where} with ${fmtRun(shortPieces!)} short boards, leaving a ${P.hatchOpeningFt}ft opening.` });
+            hatchBoardIds.push(id);
+          });
         } else {
           const pid = add({ kind: 'board', role: 'platform-board', stockFt: seg.ft, lengthMm: ftToMm(seg.ft), requiredMm: L,
             position: { lift, boardPos: pos, xMm: seg.start }, ruleId: 'B4-platform-boards',
@@ -559,7 +563,8 @@ function calculateCore(input: JobInput, overrides: Partial<Params> = {}): CalcRe
     }
     // BRCs (B8, owner): 1 for every 2 platform boards shorter than 13ft; 13ft boards need none.
     // Hatch boards are paired with each other first, then the other short boards.
-    const brcBoards = [...hatchBoardIds.map((id) => ({ id, ft: shortFt ?? 0, hatch: true })), ...shortDeck.map((b) => ({ ...b, hatch: false }))]
+    const hatchFtById = Object.fromEntries(components.filter((c) => hatchBoardIds.includes(c.id)).map((c) => [c.id, c.stockFt ?? 0]));
+    const brcBoards = [...hatchBoardIds.map((id) => ({ id, ft: hatchFtById[id] ?? 0, hatch: true })), ...shortDeck.map((b) => ({ ...b, hatch: false }))]
       .filter((b) => b.ft < P.brcBoardsBelowFt);
     for (let k = 0; k < brcBoards.length; k += P.boardsPerBrc) {
       const grp = brcBoards.slice(k, k + P.boardsPerBrc);
@@ -567,7 +572,7 @@ function calculateCore(input: JobInput, overrides: Partial<Params> = {}): CalcRe
         `Lift ${lift}: one BRC per ${P.boardsPerBrc} boards shorter than ${P.brcBoardsBelowFt}ft (${brcBoards.length} on this lift: ${brcBoards.map((b) => fmtFt(b.ft) + (b.hatch ? ' hatch' : '')).join(', ')}).`,
         { lift, ...(grp.every((b) => b.hatch) ? { end: hEnd } : {}) });
     }
-    if (hatchHere && shortFt !== undefined)
+    if (hatchHere && shortPieces !== undefined)
       add({ kind: 'equipment', role: 'ladder-hatch', position: { lift, end: hEnd, access: 'internal' }, ruleId: 'A8-hatch-unit',
         reason: `Lift ${lift}: ladder hatch opening at the ${hEnd} end for the ladder from below.` });
 
@@ -681,12 +686,12 @@ function calculateCore(input: JobInput, overrides: Partial<Params> = {}): CalcRe
         addDropper(`at the ${end} stop end (toe board ${fmtM(insideWidth)} past the inside standard)`, stopRails[end]!, [stopToe[end]!], { lift, end });
     }
 
-    // Toe-board clips (B9, owner): 2 on every toe board, any size.
+    // Toe-board fixings (B9, owner t117): 2 wraps on every toe board, any size. Not toe-board clips.
     const allToes = [...toePieces.map((t) => ({ id: t.id, ft: t.ft })), ...(['left', 'right'] as const).filter((e) => stopToe[e]).map((e) => ({ id: stopToe[e]!, ft: stopEndBoardFt }))];
     for (const t of allToes)
       for (let k = 0; k < P.clipsPerToeBoard; k++)
-        fit('toe-board-clip', [t.id], 'B9-toe-board-clips',
-          `Lift ${lift}: ${P.clipsPerToeBoard} toe-board clips on every toe board, any size (this ${fmtFt(t.ft)} toe board).`, { lift });
+        fit('wrap', [t.id], 'B9-toe-board-clips',
+          `Lift ${lift}: ${P.clipsPerToeBoard} wraps on every toe board, any size (this ${fmtFt(t.ft)} toe board).`, { lift });
 
     // Inside guardrail (H5) when the gap to the building is over 225mm
     let insideRailsHere = false;
@@ -781,8 +786,8 @@ function calculateCore(input: JobInput, overrides: Partial<Params> = {}): CalcRe
             `Lift ${lift} ${k === 0 ? 'main' : 'intermediate'} inside handrail behind the ladder: far end to the dropper.`, { lift, end, row: 'inside' }));
           fit('wrap', [did, sole], 'A10-ladder-inside-rail', `Lift ${lift} dropper behind the ladder: wrap for the little sole board.`, { lift, end, row: 'inside' });
           for (let k = 0; k < P.clipsPerToeBoard; k++)
-            fit('toe-board-clip', [sole], 'B9-toe-board-clips', `Lift ${lift}: ${P.clipsPerToeBoard} toe-board clips on the little sole board behind the ladder (owner: it is a toe board).`, { lift, end, row: 'inside' });
-          behind = `; behind the ladder: 2 × ${t.label} inside handrails (corner upright to dropper, a double each end), 1 little sole board as a toe board (2 toe-board clips), 1 dropper (${P.dropperTubeFt}ft, 1 wrap)`;
+            fit('wrap', [sole], 'B9-toe-board-clips', `Lift ${lift}: ${P.clipsPerToeBoard} wraps on the little sole board behind the ladder (owner: it is a toe board; fixings are wraps).`, { lift, end, row: 'inside' });
+          behind = `; behind the ladder: 2 × ${t.label} inside handrails (corner upright to dropper, a double each end), 1 little sole board as a toe board (2 wraps), 1 dropper (${P.dropperTubeFt}ft, 1 wrap)`;
         }
       }
       flag({ level: 'warning', ruleId: 'A9-halo', questionId: 'Q1',
@@ -968,7 +973,7 @@ function calculateCore(input: JobInput, overrides: Partial<Params> = {}): CalcRe
   for (const lift of tieLifts) for (const i of bracedPairs) tieSlots.push({ lift, i });
   const nTies = input.tiesWanted === false ? 0 : input.ties && input.ties > 0 ? input.ties : P.estimateTies ? tieEstimate : 0;
   const wallGap = input.insideGapMm ?? P.assumedWallGapMm;
-  const tieReq = P.transomProjectionMm + rowSpacing + insideWidth + wallGap;
+  const tieReq = P.transomProjectionMm + rowSpacing + insideWidth + wallGap + P.tieWallAllowanceMm;
   const tieTube = shortestStock(tieReq, tubeStock);
   for (let k = 0; k < nTies; k++) {
     const slot = tieSlots[k % tieSlots.length];
@@ -977,7 +982,7 @@ function calculateCore(input: JobInput, overrides: Partial<Params> = {}): CalcRe
     add({ kind: 'equipment', role: 'tie', position: pos, ruleId: 'T2-anchor-tie',
       reason: `Anchor tie (rawl plug/anchor into the wall): ${where}.` });
     if (tieTube === undefined) continue;
-    const reach = `${P.transomProjectionMm}mm outside + ${rowSpacing}mm between rows + ${input.insideBoards} inside boards + ${wallGap}mm to the wall${input.insideGapMm === undefined ? ' (gap not entered: assumed)' : ''} = ${fmtM(tieReq)}`;
+    const reach = `${P.transomProjectionMm}mm outside + ${rowSpacing}mm between rows + ${input.insideBoards} inside boards + ${wallGap}mm to the wall${input.insideGapMm === undefined ? ' (gap not entered: assumed)' : ''} + ${P.tieWallAllowanceMm}mm at the wall = ${fmtM(tieReq)}`;
     // Owner: the tie connects to its own structural transom on doubles (under the ledgers or off the uprights),
     // never to a board-bearing transom on wraps, and the lift's transoms are not lengthened.
     const id = add({ kind: 'tube', role: 'tie-tube', stockFt: tieTube, lengthMm: ftToMm(tieTube), requiredMm: tieReq, position: pos, ruleId: 'T2-anchor-tie',

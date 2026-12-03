@@ -109,11 +109,13 @@ describe.each(JOBS.map((j, i) => [i, j] as const))('generated job %i', (_i, inpu
   });
 
   // OWNER RULE CHANGE (1 Dec 2026): toe-board clips are 2 on every toe board, any size (was 1 per 2 under 13ft).
-  it('toe-board clips = 2 × every toe board on each boarded lift (owner)', () => {
+  it('toe-board wraps = 2 × every toe board on each boarded lift (owner t117)', () => {
     for (const lift of g.boardedLifts) {
       // OWNER RULE (t16): the little sole board behind the ladder is a toe board too
       const toes = [...ofRole(r, 'toe-board', lift), ...ofRole(r, 'stop-end-toe-board', lift), ...ofRole(r, 'ladder-sole-board', lift)].length;
-      expect(ofRole(r, 'toe-board-clip', lift)).toHaveLength(2 * toes);
+      const wraps = r.components.filter((c) => c.role === 'wrap' && c.ruleId === 'B9-toe-board-clips' && c.position.lift === lift);
+      expect(wraps).toHaveLength(2 * toes);
+      expect(ofRole(r, 'toe-board-clip', lift)).toHaveLength(0);
     }
   });
 
@@ -218,9 +220,20 @@ describe.each(JOBS.map((j, i) => [i, j] as const))('generated job %i', (_i, inpu
     }
     // each board position on each boarded lift covers the run
     for (const lift of g.boardedLifts) {
-      const total = (pos: number) =>
-        [...ofRole(r, 'platform-board', lift), ...ofRole(r, 'hatch-board', lift)].filter((b) => b.position.boardPos === pos)
-          .reduce((s, b) => s + (b.role === 'hatch-board' ? ft(b.replacesFt!) : b.lengthMm!), 0);
+      const total = (pos: number) => {
+        const boards = [...ofRole(r, 'platform-board', lift), ...ofRole(r, 'hatch-board', lift)].filter((b) => b.position.boardPos === pos);
+        const seen = new Set<string>();
+        let s = 0;
+        for (const b of boards) {
+          if (b.role === 'hatch-board') {
+            const k = `${b.position.xMm}|${b.position.end}|${b.replacesFt}`;
+            if (seen.has(k)) continue;
+            seen.add(k);
+            s += ft(b.replacesFt!);
+          } else s += b.lengthMm!;
+        }
+        return s;
+      };
       for (let pos = 1; pos <= input.outsideBoards + input.insideBoards; pos++) expect(total(pos)).toBeGreaterThanOrEqual(g.runLengthMm - EPS);
     }
   });
@@ -272,8 +285,20 @@ describe.each(JOBS.map((j, i) => [i, j] as const))('generated job %i', (_i, inpu
     const unsupported = r.flags.some((f) => f.ruleId === 'B7-hatch' && f.level === 'unsupported');
     if (!unsupported) expect(withHatch).toEqual(expected);
     for (const lift of withHatch) {
-      expect(ofRole(r, 'hatch-board', lift)).toHaveLength(2);
-      for (const h of ofRole(r, 'hatch-board', lift)) expect(h.stockFt! + DEFAULTS.hatchOpeningFt).toBeLessThanOrEqual(h.replacesFt!);
+      const hs = ofRole(r, 'hatch-board', lift);
+      expect(hs.length).toBeGreaterThanOrEqual(2);
+      const byPos = new Map<number, typeof hs>();
+      for (const h of hs) {
+        expect(h.stockFt!).toBeLessThan(10);
+        const k = h.position.boardPos!;
+        byPos.set(k, [...(byPos.get(k) ?? []), h]);
+      }
+      expect(byPos.size).toBe(2);
+      for (const group of byPos.values()) {
+        const need = (group[0].replacesFt! - DEFAULTS.hatchOpeningFt) * 304.8;
+        const got = group.reduce((sum, b) => sum + b.lengthMm!, 0);
+        expect(got).toBeGreaterThanOrEqual(need - 0.5);
+      }
       // OWNER RULE CHANGE: BRC count now comes from all short boards (see the BRC invariant), at least 1 for the hatch pair
       expect(ofRole(r, 'brc', lift).length).toBeGreaterThanOrEqual(1);
     }
@@ -399,7 +424,8 @@ describe('Relations between jobs', () => {
     expect(ofRole(stop, 'stop-end-toe-board', 1).map((c) => c.position.end)).toEqual(['right']);
     expect(ofRole(stop, 'stop-end-handrail', 2)).toHaveLength(2);
     // internal: hatch in the landing lift, no gate
-    expect(ofRole(internal, 'hatch-board', 1)).toHaveLength(2);
+    expect(new Set(ofRole(internal, 'hatch-board', 1).map((h) => h.position.boardPos)).size).toBe(2);
+    expect(ofRole(internal, 'hatch-board', 1).every((h) => h.stockFt! < 10)).toBe(true);
     expect(ofRole(internal, 'ladder-gate')).toHaveLength(0);
     // structure untouched
     for (const role of ['standard', 'ledger', 'structural-transom', 'board-transom', 'ledger-brace', 'sway-brace'])

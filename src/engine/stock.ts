@@ -114,3 +114,18 @@ export function selectRun(requiredMm: number, stockFt: number[], opts: RunOption
 }
 
 export const totalMm = (pieces: number[]) => pieces.reduce((s, p) => s + ftToMm(p), 0);
+
+/**
+ * Short boards (stock under 10ft) covering a remaining length, never undersized.
+ * Used for the ladder-gap (hatch) boards (B7, owner t117: no 10ft boards for the ladder gap).
+ * Fewest pieces, then even sizes (same preference as other board runs). Undefined if no stock reaches.
+ */
+export function shortBoardRun(requiredMm: number, boardStockFt: number[], maxOverrunMm: number): number[] | undefined {
+  const short = boardStockFt.filter((ft) => ft < 10);
+  if (short.length === 0) return undefined;
+  if (requiredMm <= EPS_MM) return [];
+  const sel = selectRun(requiredMm, short, { maxOverrunMm, preference: 'even' });
+  const total = sel.pieces.reduce((s, p) => s + ftToMm(p), 0);
+  if (sel.pieces.length === 0 || total < requiredMm - EPS_MM) return undefined;
+  return sel.pieces;
+}

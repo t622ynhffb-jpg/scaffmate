@@ -9,7 +9,7 @@
  *  - Lengths come back as number + unit and are converted here in code, never by the model.
  */
 import type { CantileverKind, Duty, LadderPosition } from '../engine';
-import { fromGapMm, fromMm, mmString, parseLiftAccess, type FormState, type LengthUnit, type LiftLadder, type ScaffoldType } from './form';
+import { fromGapMm, fromMm, gapUnit, mmString, parseLiftAccess, type FormState, type LengthUnit, type LiftLadder, type ScaffoldType } from './form';
 
 /** Current free-tier Flash model (docs, Dec 2026): gemini-2.5-flash was shut down on 1 Dec 2026 and returns 404 for new keys. Official replacement is gemini-3.5-flash-lite, which is on the free tier and accepts images and PDFs. */
 export const GEMINI_API = 'https://generativelanguage.googleapis.com/v1beta';
@@ -67,6 +67,7 @@ Reply with ONE JSON object and nothing else, with exactly these keys:
 
 MEASURE is { "value": number, "unit": "mm" | "m" | "ft" | "in" } exactly as written on the drawing.
 Feet and inches such as 12'6" must be given in inches only: { "value": 150, "unit": "in" }.
+"gap_from_structure" is the small gap between the inside boards and the wall, typically 150-300mm or a few inches. Copy the unit from the drawing. A figure such as 225mm is { "value": 225, "unit": "mm" }, NEVER { "value": 225, "unit": "m" }.
 Meanings: "length" is the overall length of the run, end to end. "width" is the overall plan width (birdcage or loading bay only).
 "lifts" counts the working lifts above the kicker or foot lift, not the kicker. "kicker_height" is the low first lift at the base.
 "lift_heights" is each lift's height from the one below, bottom to top, only if every lift is given. "lift_height" is one height for all lifts, only if the drawing says so.
@@ -291,6 +292,15 @@ export function applyReading(form: FormState, raw: unknown, now: Date = new Date
   const missing: ReadingMissing[] = [];
   const unitOf = (): LengthUnit => f.lengthUnit;
   const show = (mm: number) => `${fromMm(mm, unitOf())}${unitOf()}`;
+  const gapText = (mm: number) => `${fromGapMm(mm, gapUnit(unitOf()))}${gapUnit(unitOf())}`;
+  const describeRaw = (raw: unknown, mm: number | undefined, asGap: boolean): string => {
+    if (raw && typeof raw === 'object') {
+      const { value, unit } = raw as { value?: unknown; unit?: unknown };
+      if (typeof value === 'number' && Number.isFinite(value) && typeof unit === 'string' && unit.trim() !== '') return `${value}${unit}`;
+    }
+    if (mm === undefined) return 'an unreadable value';
+    return asGap ? gapText(mm) : show(mm);
+  };
   const put = <K extends keyof FormState>(key: K, value: FormState[K], label: string, text: string) => {
     (f as unknown as Record<string, unknown>)[key] = value;
     values[key] = JSON.stringify(value);
@@ -328,10 +338,11 @@ export function applyReading(form: FormState, raw: unknown, now: Date = new Date
     const mm = measureMm(r[rawKey]);
     if (mm !== undefined && mm >= range[0] && mm <= range[1]) {
       const stored = mmString(mm);
-      put(key, stored, label, key === 'insideGapMm' ? `${fromGapMm(mm, unitOf() === 'ft' ? 'in' : 'mm')}${unitOf() === 'ft' ? 'in' : 'mm'}` : show(mm));
+      put(key, stored, label, key === 'insideGapMm' ? gapText(mm) : show(mm));
     } else if (required || present) {
       f[key] = '';
-      miss(key, label, present ? noteOf('range', mm !== undefined ? show(mm) : 'an unreadable value') : noteOf('absent'));
+      const shown = key === 'insideGapMm' ? describeRaw(r[rawKey], mm, true) : (mm !== undefined ? show(mm) : 'an unreadable value');
+      miss(key, label, present ? noteOf('range', shown) : noteOf('absent'));
     }
   };
   measure('length', 'lengthMm', 'Length', RANGE.length, true);

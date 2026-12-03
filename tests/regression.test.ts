@@ -111,22 +111,22 @@ describe('13ft independent, three boarded lifts (§20)', () => {
     expect(ofRole(r, 'stop-end-handrail', 1).length + ofRole(r, 'stop-end-intermediate-handrail', 1).length).toBe(4);
     expect(ofRole(r, 'dropper', 1).length).toBeGreaterThanOrEqual(1);
   });
-  it('second and third lifts: four 13ft boards, two 10ft hatch boards, one 13ft toe board, two 5ft stop-end toe boards, BRCs', () => {
+  it('second and third lifts: four 13ft boards, four 5ft hatch boards (two positions), one 13ft toe board, two 5ft stop-end toe boards, BRCs', () => {
     for (const lift of [2, 3]) {
       expect(sizes(ofRole(r, 'platform-board', lift))).toEqual({ 13: 4 });
-      expect(sizes(ofRole(r, 'hatch-board', lift))).toEqual({ 10: 2 });
+      expect(sizes(ofRole(r, 'hatch-board', lift))).toEqual({ 5: 4 }); // 13ft − 3ft opening = 10ft → two 5ft short boards, two positions (owner t117)
       expect(sizes(ofRole(r, 'toe-board', lift))).toEqual({ 13: 1 });
       expect(sizes(ofRole(r, 'stop-end-toe-board', lift))).toEqual({ 5: 2 });
-      expect(ofRole(r, 'brc', lift)).toHaveLength(1);
+      expect(ofRole(r, 'brc', lift)).toHaveLength(2); // four 5ft hatch boards, 1 BRC per 2 short boards (B8)
       expect(ofRole(r, 'dropper', lift).length).toBeGreaterThanOrEqual(1);
     }
   });
   it('alternates hatch positions between ends', () => {
     expect(ofRole(r, 'hatch-board', 2)[0].position.end).not.toBe(ofRole(r, 'hatch-board', 3)[0].position.end);
   });
-  it('totals 16 × 13ft, 5 × 10ft and 6 × 5ft permanent boards, no temporary kicker boards', () => {
+  it('totals 16 × 13ft, 1 × 10ft and 14 × 5ft permanent boards, no temporary kicker boards', () => {
     const boards = r.components.filter((c) => c.kind === 'board');
-    expect(sizes(boards)).toEqual({ 13: 16, 10: 5, 5: 6 });
+    expect(sizes(boards)).toEqual({ 13: 16, 10: 1, 5: 14 }); // hatch 13→5+5 (t117), remaining 10ft is a toe/other board
   });
 });
 
@@ -307,10 +307,12 @@ describe('Hatch boards and BRCs (§16)', () => {
   it('replaces full boards rather than adding to them and uses one BRC per pair', () => {
     const r = run({ lengthMm: ft(26), lifts: 4, boardedLifts: [1, 2, 3, 4] });
     for (const lift of [2, 3, 4]) {
-      const slots = ofRole(r, 'platform-board', lift).length + ofRole(r, 'hatch-board', lift).length;
-      expect(slots).toBe(6 * 2); // 6 board positions × two 13ft lengths
-      expect(ofRole(r, 'hatch-board', lift)).toHaveLength(2);
-      expect(ofRole(r, 'brc', lift)).toHaveLength(1);
+      const hatchSegs = new Set(ofRole(r, 'hatch-board', lift).map((h) => `${h.position.boardPos}|${h.position.xMm}`)).size;
+      expect(ofRole(r, 'platform-board', lift).length + hatchSegs).toBe(6 * 2); // 6 board positions × two 13ft lengths
+      expect(new Set(ofRole(r, 'hatch-board', lift).map((h) => h.position.boardPos)).size).toBe(2);
+      expect(ofRole(r, 'hatch-board', lift).every((h) => h.stockFt! < 10)).toBe(true);
+      const short = [...ofRole(r, 'platform-board', lift), ...ofRole(r, 'hatch-board', lift)].filter((b) => b.stockFt! < 13).length;
+      expect(ofRole(r, 'brc', lift)).toHaveLength(Math.ceil(short / 2));
     }
   });
 });
@@ -383,7 +385,7 @@ describe('Researched guidance rules', () => {
       .toEqual(['dropper', 'inside-handrail', 'inside-intermediate-handrail']);
     expect(r.components.filter((c) => c.role === 'ladder-sole-board')).toHaveLength(1);
     // OWNER RULE CHANGE (t18, side-ladder photo): each handrail runs corner upright → dropper, a double at each end
-    // (4 doubles); the dropper's wrap holds the little sole board, which gets 2 toe-board clips. No extra upright.
+    // (4 doubles); the dropper's wrap holds the little sole board, which gets 2 wraps. No extra upright.
     expect(r.components.filter((c) => c.ruleId === 'A10-ladder-inside-rail' && c.kind === 'fitting').map((c) => c.role).sort())
       .toEqual(['double', 'double', 'double', 'double', 'wrap']);
     const dropper = r.components.find((c) => c.ruleId === 'A10-ladder-inside-rail' && c.role === 'dropper')!;
@@ -393,7 +395,7 @@ describe('Researched guidance rules', () => {
       expect(ds.some((d) => d.connects!.includes(dropper.id))).toBe(true);
     }
     const sole = ofRole(r, 'ladder-sole-board')[0];
-    expect(r.components.filter((c) => c.role === 'toe-board-clip' && c.connects?.includes(sole.id))).toHaveLength(2);
+    expect(r.components.filter((c) => c.role === 'wrap' && c.ruleId === 'B9-toe-board-clips' && c.connects?.includes(sole.id))).toHaveLength(2);
     // owner: halo position follows the ladder. At a stop end the front tube spans the stop end, both returns on the end standards.
     const fronts = ofRole(r, 'halo-rail').filter((h) => /front/.test(h.position.note ?? ''));
     for (const f of fronts) expect(f.requiredMm!).toBeGreaterThanOrEqual(r.geometry!.rowSpacingMm + 100 - 1);
@@ -417,11 +419,12 @@ describe('Researched guidance rules', () => {
     for (const d of ofRole(r, 'dropper')) expect(d.stockFt).toBe(5);
   });
   // OWNER RULE CHANGE (1 Dec 2026): 2 toe-board clips on every toe board, any size (was 1 per 2 under 13ft).
-  it('toe-board clips: 2 per toe board, every toe board (owner)', () => {
+  it('toe-board wraps: 2 per toe board, every toe board (owner t117)', () => {
     const r = run({ lengthMm: ft(26), lifts: 1, boardedLifts: [1], ladder: 'front-left' });
-    // 10ft + 13ft outside toe boards + two 5ft stop-end toe boards = 4 → 8 clips.
-    // OWNER RULE CHANGE (t20, t21): an end-bay front ladder has no little sole board behind it, so no extra 2 clips.
-    expect(r.components.filter((c) => c.role === 'toe-board-clip')).toHaveLength(8);
+    // 10ft + 13ft outside toe boards + two 5ft stop-end toe boards = 4 → 8 wraps.
+    // OWNER RULE CHANGE (t20, t21): an end-bay front ladder has no little sole board behind it, so no extra 2 wraps.
+    expect(r.components.filter((c) => c.role === 'wrap' && c.ruleId === 'B9-toe-board-clips')).toHaveLength(8);
+    expect(r.components.filter((c) => c.role === 'toe-board-clip')).toHaveLength(0);
   });
   // OWNER RULE (1 Dec 2026): 1 BRC per 2 boards shorter than 13ft; 13ft boards none.
   it('BRCs: 1 per 2 platform boards under 13ft, none for 13ft (owner)', () => {

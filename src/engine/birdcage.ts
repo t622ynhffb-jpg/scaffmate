@@ -406,7 +406,7 @@ export function calculateBirdcage(input: BirdcageInput, overrides: Partial<Param
         toeIds.push({ id, start: x, end: x + ftToMm(ft) });
         x += ftToMm(ft);
         for (let c = 0; c < P.clipsPerToeBoard; c++)
-          fit('toe-board-clip', [id], 'B9-toe-board-clips', `Lift ${lift} ${side.name} toe board clip ${c + 1} of ${P.clipsPerToeBoard}.`, { lift });
+          fit('wrap', [id], 'B9-toe-board-clips', `Lift ${lift} ${side.name} toe-board wrap ${c + 1} of ${P.clipsPerToeBoard}.`, { lift });
       }
       for (let k = 1; k < toeIds.length; k++) {
         const jointAt = toeIds[k].start;

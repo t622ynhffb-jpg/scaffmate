@@ -63,6 +63,12 @@ export function fmtLen(mm: number, unit: SketchUnit): string {
   return `${(mm / 1000).toFixed(2)}m`;
 }
 
+/** Gap to the building: millimetres when the job is in metres, inches when the job is in feet. Never metres or feet — a 225mm gap must not become "0.23m". */
+export function fmtGap(mm: number, unit: SketchUnit): string {
+  if (unit === 'ft') return `${Math.round((mm / 25.4) * 1000) / 1000}in`;
+  return `${Math.round(mm * 10) / 10}mm`;
+}
+
 export function liftSummaries(g: Geometry, unit: SketchUnit): string[] {
   return g.liftHeightsMm.map((rise, i) => {
     const lift = i + 1;
@@ -465,7 +471,7 @@ function buildPlan(r: CalcResult, unit: SketchUnit, insideGapMm?: number): Sketc
   if (showGap) {
     els.push({ kind: 'line', role: 'building', x1: left - 10, y1: yWall, x2: right + 10, y2: yWall });
     els.push({ kind: 'label', role: 'label', x: right + 8, y: yWall + 3, text: 'Building', anchor: 'start' });
-    if (gap > 0) dim(els, right + 8, yWall, right + 8, yInsideBoard, `Gap ${fmtLen(insideGapMm!, unit)}`, 14, 'v');
+    if (gap > 0) dim(els, right + 8, yWall, right + 8, yInsideBoard, `Gap ${fmtGap(insideGapMm!, unit)}`, 14, 'v');
   }
 
   if (insideW > 0) {
