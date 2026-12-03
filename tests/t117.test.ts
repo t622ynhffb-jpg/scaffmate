@@ -2,7 +2,7 @@
  * Owner t117 (3 Dec 2026): gear-list corrections on a real job, plus the gap mm/m fix (t116).
  * 1. Braces use the actual diagonal, rounded up to stock, never undersized — 8ft where that is the size that reaches.
  * 2. Tie tubes are sized from the (millimetre) gap plus scaffold width, plus a 100mm wall fitting allowance, never undersized.
- *    A foot (~300mm) gap must not produce a 6ft or 7ft tie tube.
+ *    A foot (~300mm) gap: 6ft off the ledgers, 7ft off the uprights (owner t120).
  * 3. Ladder-gap (hatch) boards are short boards, never 10ft (13ft − 3ft opening → 5ft + 5ft).
  * 4. Toe-board fixings are wraps, not toe-board clips (2 per toe board).
  */
@@ -39,20 +39,21 @@ describe('braces: actual diagonal, rounded up, never undersized; 8ft when that i
   });
 });
 
-describe('tie tubes: gap in millimetres plus scaffold width, never 6ft when the building is a foot away', () => {
+describe('tie tubes: gap in millimetres plus scaffold width (owner t120: 6ft off ledgers at a foot gap)', () => {
   const width = (outside = 4, inside = 2) =>
-    DEFAULTS.transomProjectionMm + (outside * DEFAULTS.boardWidthMm + DEFAULTS.rowSpacingClearanceMm) + inside * DEFAULTS.boardWidthMm + DEFAULTS.tieWallAllowanceMm;
+    DEFAULTS.transomProjectionMm + (outside * DEFAULTS.boardWidthMm + DEFAULTS.rowSpacingClearanceMm) + inside * DEFAULTS.boardWidthMm;
 
-  it('a 300mm (1ft) gap produces 8ft tie tubes, not 6ft or 7ft, and uses 300mm not 300m', () => {
+  it('a 300mm (1ft) gap produces 6ft tie tubes off the ledgers, and uses 300mm not 300m', () => {
     const r = run({ lengthMm: ft(26), lifts: 6, boardedLifts: [1, 2, 3, 4, 5, 6], insideGapMm: 300, ties: 12 });
     const ties = ofRole(r, 'tie-tube');
     expect(ties).toHaveLength(12);
-    expect(sizes(ties)).toEqual({ 8: 12 });
+    expect(sizes(ties)).toEqual({ 6: 12 });
     for (const t of ties) {
       expect(t.requiredMm).toBeCloseTo(width() + 300, 5);
-      expect(t.requiredMm).toBeGreaterThan(ftToMm(6));
-      expect(t.stockFt).toBe(8);
+      expect(t.requiredMm).toBeLessThanOrEqual(ftToMm(6) + 0.5);
+      expect(t.stockFt).toBe(6);
       expect(t.reason).toMatch(/300mm to the wall/);
+      expect(t.reason).toMatch(/off the ledgers/);
       expect(t.reason).not.toMatch(/300m to the wall(?! )/ );
       expect(t.reason).not.toMatch(/0\.3m to the wall/);
     }
@@ -77,7 +78,7 @@ describe('tie tubes: gap in millimetres plus scaffold width, never 6ft when the 
     const r = calculate(j.input!);
     expect(r.ok).toBe(true);
     const t = ofRole(r as ReturnType<typeof run>, 'tie-tube')[0];
-    expect(t.stockFt).toBe(8);
+    expect(t.stockFt).toBe(6);
     expect(t.requiredMm).toBeCloseTo(width() + 300, 5);
   });
 });

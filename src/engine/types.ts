@@ -5,6 +5,7 @@
  */
 
 export type Duty = 'very-light' | 'light' | 'general' | 'heavy';
+export type TieFixing = 'ledgers' | 'uprights';
 
 /** Facade cladding for the 2.4m light-duty bay rule. */
 export type Cladding = 'none' | 'netting' | 'sheeting' | 'tins';
@@ -84,6 +85,8 @@ export interface JobInput {
   braces?: { boarded?: BoardedBraceChoice; unboarded?: UnboardedBraceChoice };
   /** Ties yes/no (owner t63). Default true. When false no ties are added. */
   tiesWanted?: boolean;
+  /** Where the tie's own structural transom is fixed (owner t120). Default ledgers. */
+  tieFixing?: TieFixing;
   /**
    * Hop-ups (owner t101): each is counted like one extra lift of its own length, shorter than the run.
    * Where it sits above the top lift does not matter, only its length. liftHeightMm defaults to the top lift height.

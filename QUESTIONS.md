@@ -57,3 +57,6 @@ Behind the ladder is now confirmed:
 - Ladder-gap (hatch) boards are short boards, never 10ft.
 
 **Q8. Dropper wrap and the two toe-board wraps.** A dropper already has its own wrap to the toe board (H4 / A10). The list currently adds the two B9 wraps as well, so that board has three wraps in total. Should the dropper wrap count as one of the two, leaving one extra B9 wrap, or are the two B9 wraps in addition?
+
+**Answered 3 Dec 2026 (t120):**
+- Tie tubes at a foot (~300mm) gap: **6ft off the ledgers**, **7ft off the uprights** (6.5 would reach off the uprights, but 7ft is the stock). Not 8ft. The app offers "Ties fix to: Ledgers or Uprights". 7ft is for tie tubes only; it is not on the general tube list.

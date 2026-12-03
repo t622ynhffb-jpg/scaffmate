@@ -1064,6 +1064,10 @@ export function App() {
                 {form.tiesWanted ? (
                   <>
                     <p className="help">Added for you by the tie rule{g ? '' : ' once the job is filled in'}.</p>
+                    <Field label="Ties fix to" help="Same two doubles either way. Off the ledgers the tube is shorter; off the uprights it needs a tail past the standard. At a foot (~300mm) gap on 4+2 that is 6ft off the ledgers and 7ft off the uprights (owner). 7ft is for tie tubes only.">
+                      <Segmented label="Ties fix to" value={form.tieFixing} onChange={(v) => set('tieFixing', v)}
+                        options={[{ value: 'ledgers', label: 'Ledgers' }, { value: 'uprights', label: 'Uprights' }]} />
+                    </Field>
                     <details className="sub">
                       <summary>Set the number by hand</summary>
                       <Field label="Number of ties" hint="blank = by the rule"><NumField label="Number of ties" value={form.ties} onChange={(v) => set('ties', v)} min={0} /></Field>

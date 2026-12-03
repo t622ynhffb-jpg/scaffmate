@@ -1,5 +1,5 @@
 import type { DrawingReading } from './reader';
-import { birdcageBayPlan, equalBays, loadingBayPlan, planMaxBay, resolveCladding, type BirdcageBoarding, type BirdcageInput, type BirdcageLocation, type BirdcageStability, type BoardedBraceChoice, type CantileverKind, type Cladding, type HopUp, type LoadingBayInput, type Duty, type JobInput, type LadderPosition, type LiftAccess, type UnboardedBraceChoice } from '../engine';
+import { birdcageBayPlan, equalBays, loadingBayPlan, planMaxBay, resolveCladding, type BirdcageBoarding, type BirdcageInput, type BirdcageLocation, type BirdcageStability, type BoardedBraceChoice, type CantileverKind, type Cladding, type HopUp, type LoadingBayInput, type Duty, type JobInput, type LadderPosition, type LiftAccess, type TieFixing, type UnboardedBraceChoice } from '../engine';
 
 
 export type LengthUnit = 'ft' | 'm';
@@ -159,6 +159,8 @@ export interface FormState {
   tiesWanted: boolean;
   /** Optional number of ties (blank = by the tie rule). */
   ties: string;
+  /** Where the tie transom is fixed (owner t120). */
+  tieFixing: TieFixing;
   insideGapMm: string;
   insideRailMethod: 'stop-ends' | 'base-out' | 'none';
   cladding: Cladding;
@@ -355,7 +357,7 @@ export const blankForm = (): FormState => ({
   bcLocation: 'inside', bcStability: 'freestanding', bcStabilityLength: 'tied', bcStabilityWidth: 'freestanding', bcBoarding: 'top', bcPerimeterLift: '',
   cantileverKind: 'hop-ups', hopUps: [], lbBeams: 'without', lbWidth: '8', lbBays: '', lbPlatformLift: '',
   outsideBoards: '', insideBoards: '', rowSpacingMm: '', maxBayM: '', bayCount: '', lifts: '', kickerMm: '', kickerWanted: true, liftHeightM: RECOMMENDED_LIFT_M, liftHeightsM: '',
-  boardedLifts: [], ladder: '', liftLadders: {}, bracesBoarded: 'swivel-swivel', bracesUnboarded: 'double-double', tiesWanted: true, ties: '',
+  boardedLifts: [], ladder: '', liftLadders: {}, bracesBoarded: 'swivel-swivel', bracesUnboarded: 'double-double', tiesWanted: true, ties: '', tieFixing: 'ledgers',
   insideGapMm: '', insideRailMethod: 'stop-ends', cladding: 'none', scaffSteps: true, extras: {}, notes: '',
 });
 
@@ -631,6 +633,7 @@ export function toJobInput(f: FormState): {
     braces: { boarded: f.bracesBoarded, unboarded: f.bracesUnboarded },
     tiesWanted: f.tiesWanted !== false,
     ties: f.tiesWanted !== false && f.ties.trim() ? num(f.ties) : undefined,
+    tieFixing: f.tieFixing === 'uprights' ? 'uprights' : 'ledgers',
     insideGapMm: f.insideGapMm?.trim() ? num(f.insideGapMm) : undefined,
     insideRailMethod: f.insideRailMethod ?? 'stop-ends',
     cladding: f.cladding,

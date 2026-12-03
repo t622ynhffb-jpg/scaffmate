@@ -297,8 +297,8 @@ export const RULES: Rule[] = [
   { id: 'T1-ties', title: 'Tie positions', status: 'guidance', spec: '§18',
     sources: ['hbf', 'complianceSheet'],
     text: 'Estimate of tie POSITIONS using public minimums: alternate lifts plus the top lift (no more than 4m apart vertically, first within 3m of the base), at the ledger-braced (alternate) pairs. The actual pattern comes from the compliance sheet or a design. A tie count you type replaces the estimate.' },
-  { id: 'T2-anchor-tie', title: 'Anchor tie make-up', status: 'confirmed', spec: '§18; owner answers 1 Dec 2026 (Q7, follow-up 6, correction t14)',
-    text: 'Owner: "it is a structural transom not a transom. A structural tranny can come off the upright or the ledger on doubles and that\'s what the tie connects to, not a tranny for boards on wraps". Per tie: one anchor (rawl plug/anchor), plus one separate structural transom tube, the shortest stock reaching from 50mm outside the outside row to the wall (row spacing + inside boards + gap to building, never undersized), plus two doubles fixing it under the inside and outside ledgers or off the uprights (same count). The lift\'s own transoms are not used or lengthened.' },
+  { id: 'T2-anchor-tie', title: 'Anchor tie make-up', status: 'confirmed', spec: '§18; owner answers 1 Dec 2026 (Q7, follow-up 6, correction t14); owner t120',
+    text: 'Owner: "it is a structural transom not a transom. A structural tranny can come off the upright or the ledger on doubles and that\'s what the tie connects to, not a tranny for boards on wraps". Per tie: one anchor (rawl plug/anchor), plus one separate structural transom tube, the shortest stock reaching from 50mm outside the outside row to the wall (row spacing + inside boards + gap to building, never undersized), plus two doubles. Off the ledgers the two doubles go under the inside and outside ledgers; off the uprights they go on the inside and outside standards, and the tube is longer by DEFAULTS.tieUprightExtraMm (a tail past the outside upright for the coupler). Owner t120 (at a foot / ~300mm gap, 4+2): 6ft off the ledgers, 7ft (not 6.5, and not 8ft) off the uprights. 7ft is in the tie-tube stock only, not the general tube list, so a length just over 6ft does not jump to 8ft. The lift\'s own transoms are not used or lengthened.' },
   { id: 'R1-rakers', title: 'Raker trigger', status: 'example', spec: '§17',
     sources: ['tg20OpSlides'],
     text: 'More than three inside boards: rakers and check fittings may be needed. Flagged for design, not calculated. TG20:21 compliance sheets cover up to 3 inside boards.' },
@@ -387,7 +387,11 @@ export const DEFAULTS = {
   // Inside edge protection (H5)
   insideGapLimitMm: 225,
   assumedWallGapMm: 150, // T2: gap used for tie tubes when the gap to the building is not entered
-  tieWallAllowanceMm: 100, // T2 / owner t117: allowance at the wall for the anchor fitting (same 100mm as a brace end)
+  // T2 / owner t120: extra length when the transom is coupled to the standards (tail past the outside upright).
+  // At a 300mm gap on 4+2 this takes the reach just over 6ft, so 7ft stock (not 8ft). Not added for ledger ties.
+  tieUprightExtraMm: 200,
+  // Tie tubes only: 7ft is stock for ties off the uprights (owner t120). General tube stock stays without 7ft.
+  tieTubeStockFt: [3, 4, 5, 6, 7, 8, 10, 13, 16, 21] as number[],
   // Toe boards (H4, B9)
   useButts: true, // owner: butts are short tubes cut to any length (not droppers: those stay 5ft)
   toeBoardEndAtStandardMm: 150, // a toe-board end within this of a standard is fixed to it

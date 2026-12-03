@@ -973,8 +973,11 @@ function calculateCore(input: JobInput, overrides: Partial<Params> = {}): CalcRe
   for (const lift of tieLifts) for (const i of bracedPairs) tieSlots.push({ lift, i });
   const nTies = input.tiesWanted === false ? 0 : input.ties && input.ties > 0 ? input.ties : P.estimateTies ? tieEstimate : 0;
   const wallGap = input.insideGapMm ?? P.assumedWallGapMm;
-  const tieReq = P.transomProjectionMm + rowSpacing + insideWidth + wallGap + P.tieWallAllowanceMm;
-  const tieTube = shortestStock(tieReq, tubeStock);
+  const offUprights = input.tieFixing === 'uprights';
+  const tieBase = P.transomProjectionMm + rowSpacing + insideWidth + wallGap;
+  const tieReq = tieBase + (offUprights ? P.tieUprightExtraMm : 0);
+  const tieTube = shortestStock(tieReq, P.tieTubeStockFt);
+  const fixingLabel = offUprights ? 'off the uprights' : 'off the ledgers';
   for (let k = 0; k < nTies; k++) {
     const slot = tieSlots[k % tieSlots.length];
     const pos: Position = { lift: slot.lift, pair: slot.i + 1, xMm: pairX[slot.i], zMm: levels[slot.lift] };
@@ -982,13 +985,17 @@ function calculateCore(input: JobInput, overrides: Partial<Params> = {}): CalcRe
     add({ kind: 'equipment', role: 'tie', position: pos, ruleId: 'T2-anchor-tie',
       reason: `Anchor tie (rawl plug/anchor into the wall): ${where}.` });
     if (tieTube === undefined) continue;
-    const reach = `${P.transomProjectionMm}mm outside + ${rowSpacing}mm between rows + ${input.insideBoards} inside boards + ${wallGap}mm to the wall${input.insideGapMm === undefined ? ' (gap not entered: assumed)' : ''} + ${P.tieWallAllowanceMm}mm at the wall = ${fmtM(tieReq)}`;
-    // Owner: the tie connects to its own structural transom on doubles (under the ledgers or off the uprights),
-    // never to a board-bearing transom on wraps, and the lift's transoms are not lengthened.
+    const reach = `${P.transomProjectionMm}mm outside + ${rowSpacing}mm between rows + ${input.insideBoards} inside boards + ${wallGap}mm to the wall${input.insideGapMm === undefined ? ' (gap not entered: assumed)' : ''}${offUprights ? ` + ${P.tieUprightExtraMm}mm past the outside upright` : ''} = ${fmtM(tieReq)}`;
+    // Owner t120: 6ft off the ledgers, 7ft off the uprights at a foot gap; never a board transom on wraps.
     const id = add({ kind: 'tube', role: 'tie-tube', stockFt: tieTube, lengthMm: ftToMm(tieTube), requiredMm: tieReq, position: pos, ruleId: 'T2-anchor-tie',
-      reason: `Tie structural transom (its own tube, on doubles), ${where}: ${reach} → ${fmtFt(tieTube)}.` });
-    for (const row of ['outside', 'inside'] as Row[])
-      fit('double', [id, pieceAt(ledgers[slot.lift][row], pairX[slot.i])], 'T2-anchor-tie', `Tie structural transom to the ${row} ledger (under the ledger; off the upright is the same count) (${where}).`, { ...pos, row });
+      reason: `Tie structural transom (its own tube, on doubles ${fixingLabel}), ${where}: ${reach} → ${fmtFt(tieTube)}.` });
+    for (const row of ['outside', 'inside'] as Row[]) {
+      const to = offUprights
+        ? standardAt(row, slot.i, levels[slot.lift])
+        : pieceAt(ledgers[slot.lift][row], pairX[slot.i]);
+      fit('double', [id, to], 'T2-anchor-tie',
+        `Tie structural transom to the ${row} ${offUprights ? 'standard (off the upright)' : 'ledger (under the ledger)'} (${where}).`, { ...pos, row });
+    }
   }
   if (tieTube === undefined && nTies > 0)
     flag({ level: 'unsupported', ruleId: 'T2-anchor-tie', message: `Tie tube needs ${fmtM(tieReq)}: longer than any stock tube.` });
@@ -998,7 +1005,7 @@ function calculateCore(input: JobInput, overrides: Partial<Params> = {}): CalcRe
     message: `Ties: ${input.ties ? `${input.ties} as entered` : `${tieEstimate} anchor ties at lifts ${tieLifts.join(', ')} × pairs ${bracedPairs.map((i) => i + 1).join(', ')} (estimated from public minimums)`}. The tie pattern must come from the compliance sheet or a design (sheeting, netting, height and exposure change it).` });
   if (nTies > 0)
     flag({ level: 'info', ruleId: 'T2-anchor-tie',
-      message: `Each anchor tie: 1 anchor + its own ${tieTube ?? '?'}ft structural transom reaching the wall + 2 doubles (under the ledgers or off the uprights). Not a board transom on wraps (owner).` });
+      message: `Each anchor tie: 1 anchor + its own ${tieTube ?? '?'}ft structural transom ${fixingLabel} + 2 doubles. Not a board transom on wraps (owner t120: at a foot gap, 6ft off the ledgers, 7ft off the uprights).` });
   if (input.insideRailMethod === 'none') {
     flag({ level: 'info', ruleId: 'H5-inside-guardrail',
       message: gapWide
