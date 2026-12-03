@@ -7,8 +7,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { calculate } from '../src/engine';
 import { blankForm, normalizeForm, toJobInput, type FormState } from '../src/ui/form';
 import {
-  GEMINI_MODEL, GEMINI_URL, KEY_STORAGE, PROMPT, ReaderError, SENT_TO_GOOGLE, applyReading, explainFailure, fieldSource, loadKey, measureMm,
-  parseReply, readDrawingWithGemini, saveKey, splitDataUrl,
+  GEMINI_API, GEMINI_MODEL, GEMINI_URL, KEY_STORAGE, MODELS_URL, PROMPT, ReaderError, SENT_TO_GOOGLE, applyReading, explainFailure, fieldSource,
+  generateContentUrl, loadKey, measureMm, parseReply, pickFreeFlashModel, readDrawingWithGemini, sanitizeGoogleText, saveKey, splitDataUrl,
 } from '../src/ui/reader';
 
 const KEY = 'AIzaSy-TEST-KEY-not-a-real-one-1234567890';
@@ -43,29 +43,35 @@ describe('measures are converted in code', () => {
 });
 
 describe('the request to Google', () => {
-  it('posts the image and prompt to gemini-2.5-flash with the key in a header, never in the address', async () => {
+  it('posts the image and prompt to the current free-tier Flash model with the key in a header, never in the address', async () => {
     const f = vi.fn().mockResolvedValue(ok(reply(FULL)));
     await readDrawingWithGemini(KEY, drawing, f);
     expect(f).toHaveBeenCalledTimes(1);
     const [url, init] = f.mock.calls[0];
     expect(url).toBe(GEMINI_URL);
-    expect(GEMINI_URL).toContain(`models/${GEMINI_MODEL}:generateContent`);
-    expect(GEMINI_MODEL).toBe('gemini-2.5-flash');
+    expect(GEMINI_API).toBe('https://generativelanguage.googleapis.com/v1beta');
+    expect(GEMINI_URL).toBe(`${GEMINI_API}/models/${GEMINI_MODEL}:generateContent`);
+    expect(GEMINI_URL).toContain('v1beta/models/');
+    expect(GEMINI_URL).toContain(':generateContent');
+    expect(GEMINI_MODEL).toBe('gemini-3.5-flash-lite');
     expect(url).not.toContain(KEY);
     expect(url).not.toContain('key=');
     expect(init.method).toBe('POST');
     expect(init.headers['x-goog-api-key']).toBe(KEY);
     const body = JSON.parse(init.body);
     expect(body.contents[0].parts[0].text).toBe(PROMPT);
-    expect(body.contents[0].parts[1].inline_data).toEqual({ mime_type: 'image/png', data: 'iVBORw0KGgo=' });
+    expect(body.contents[0].parts[1].inlineData).toEqual({ mimeType: 'image/png', data: 'iVBORw0KGgo=' });
+    expect(body.contents[0].parts[1].inline_data).toBeUndefined();
     expect(body.generationConfig.responseMimeType).toBe('application/json');
-    expect(body.generationConfig.temperature).toBe(0);
+    expect(body.generationConfig.temperature).toBeUndefined();
     expect(init.body).not.toContain(KEY);
   });
-  it('sends a PDF as a PDF', async () => {
+  it('sends a PDF as inlineData with mimeType application/pdf', async () => {
     const f = vi.fn().mockResolvedValue(ok(reply({})));
     await readDrawingWithGemini(KEY, { dataUrl: 'data:application/pdf;base64,JVBERi0=', type: 'application/pdf' }, f);
-    expect(JSON.parse(f.mock.calls[0][1].body).contents[0].parts[1].inline_data.mime_type).toBe('application/pdf');
+    const part = JSON.parse(f.mock.calls[0][1].body).contents[0].parts[1];
+    expect(part.inlineData).toEqual({ mimeType: 'application/pdf', data: 'JVBERi0=' });
+    expect(part.inline_data).toBeUndefined();
   });
   it('the prompt tells the model not to guess, and names the keys page 2 uses', () => {
     expect(PROMPT).toMatch(/Do NOT guess/);
@@ -86,6 +92,75 @@ describe('the request to Google', () => {
   it('splits a data URL', () => {
     expect(splitDataUrl(PNG)).toEqual({ mime: 'image/png', data: 'iVBORw0KGgo=' });
     expect(splitDataUrl('hello')).toBeUndefined();
+  });
+});
+
+
+describe('retired models and 404 fallback', () => {
+  const listed = {
+    models: [
+      { name: 'models/gemini-2.5-flash', supportedGenerationMethods: ['generateContent'] },
+      { name: 'models/gemini-2.5-flash-lite', supportedGenerationMethods: ['generateContent'] },
+      { name: 'models/gemini-3.8-flash-tts', supportedGenerationMethods: ['generateContent'] },
+      { name: 'models/gemini-3.8-pro', supportedGenerationMethods: ['generateContent'] },
+      { name: 'models/gemini-3.8-flash', supportedGenerationMethods: ['generateContent'] },
+      { name: 'models/gemini-3.5-flash-lite', supportedGenerationMethods: ['generateContent'] },
+      { name: 'models/gemini-flash-latest', supportedGenerationMethods: ['generateContent'] },
+      { name: 'models/text-embedding-004', supportedGenerationMethods: ['embedContent'] },
+    ],
+  };
+  it('picks a current free flash-lite and never a retired 2.5 or a pro/tts model', () => {
+    expect(pickFreeFlashModel(listed)).toBe('gemini-3.5-flash-lite');
+    expect(pickFreeFlashModel(listed, ['gemini-3.5-flash-lite'])).toBe('gemini-flash-latest');
+    expect(pickFreeFlashModel({ models: listed.models.filter((m) => !m.name.includes('lite') && !m.name.includes('latest')) })).toBe('gemini-3.8-flash');
+    expect(pickFreeFlashModel({ models: [{ name: 'models/gemini-2.5-flash', supportedGenerationMethods: ['generateContent'] }] })).toBeUndefined();
+    expect(pickFreeFlashModel({})).toBeUndefined();
+  });
+  it('on 404, lists models with the key in a header and retries a current free flash model', async () => {
+    const f = vi.fn()
+      .mockResolvedValueOnce(fail(404, { error: { status: 'NOT_FOUND', message: 'models/gemini-3.5-flash-lite is not found for API version v1beta' } }))
+      .mockResolvedValueOnce(ok({
+        models: [
+          { name: 'models/gemini-2.5-flash', supportedGenerationMethods: ['generateContent'] },
+          { name: 'models/gemini-3.8-flash', supportedGenerationMethods: ['generateContent'] },
+        ],
+      }))
+      .mockResolvedValueOnce(ok(reply(FULL)));
+    const raw = await readDrawingWithGemini(KEY, drawing, f);
+    expect(raw).toEqual(FULL);
+    expect(f).toHaveBeenCalledTimes(3);
+    expect(f.mock.calls[0][0]).toBe(GEMINI_URL);
+    expect(f.mock.calls[1][0]).toBe(MODELS_URL);
+    expect(f.mock.calls[1][0]).toBe(`${GEMINI_API}/models?pageSize=1000`);
+    expect(f.mock.calls[1][1].method).toBe('GET');
+    expect(f.mock.calls[1][1].headers['x-goog-api-key']).toBe(KEY);
+    expect(f.mock.calls[1][0]).not.toContain(KEY);
+    expect(f.mock.calls[1][0]).not.toContain('key=');
+    expect(f.mock.calls[2][0]).toBe(generateContentUrl('gemini-3.8-flash'));
+    expect(f.mock.calls[2][1].headers['x-goog-api-key']).toBe(KEY);
+    expect(JSON.parse(f.mock.calls[2][1].body).contents[0].parts[1].inlineData.mimeType).toBe('image/png');
+  });
+  it('a PDF 404 also retries and still sends application/pdf', async () => {
+    const f = vi.fn()
+      .mockResolvedValueOnce(fail(404, { error: { status: 'NOT_FOUND', message: 'not found' } }))
+      .mockResolvedValueOnce(ok({ models: [{ name: 'models/gemini-3.8-flash', supportedGenerationMethods: ['generateContent'] }] }))
+      .mockResolvedValueOnce(ok(reply({})));
+    await readDrawingWithGemini(KEY, { dataUrl: 'data:application/pdf;base64,JVBERi0=', type: 'application/pdf' }, f);
+    expect(JSON.parse(f.mock.calls[2][1].body).contents[0].parts[1].inlineData.mimeType).toBe('application/pdf');
+  });
+  it('if the list also fails, the 404 is shown with Google\'s text and not the key', async () => {
+    const f = vi.fn().mockResolvedValue(fail(404, { error: { status: 'NOT_FOUND', message: `models/gemini-3.5-flash-lite is not found (${KEY})` } }));
+    const e = (await readDrawingWithGemini(KEY, drawing, f).catch((x) => x)) as ReaderError;
+    expect(e.kind).toBe('model');
+    expect(e.message).toMatch(/could not find that model/);
+    expect(e.message).toMatch(/Google said:/);
+    expect(e.message).toMatch(/is not found/);
+    expect(e.message).not.toContain(KEY);
+    expect(e.message).toMatch(/Nothing was filled in/);
+    expect(f).toHaveBeenCalledTimes(2); // generateContent, then models.list
+  });
+  it('sanitizeGoogleText redacts keys', () => {
+    expect(sanitizeGoogleText(`bad ${KEY} and also AIzaSyOtherKeyXXXXXXXXXXXX`, KEY)).toBe('bad [key] and also [key]');
   });
 });
 
@@ -129,8 +204,24 @@ describe('clear errors', () => {
     const text = '```json\n' + JSON.stringify({ lifts: 3 }) + '\n```';
     expect(parseReply({ candidates: [{ content: { parts: [{ text }] } }] })).toEqual({ lifts: 3 });
   });
-  it('explainFailure never echoes the response text', () => {
-    expect(explainFailure(400, { error: { message: `bad ${KEY}` } }).message).not.toContain(KEY);
+  it('explainFailure shows Google\'s text but never the key', () => {
+    const e = explainFailure(400, { error: { message: `Unable to process input image for ${KEY}` } }, KEY);
+    expect(e.message).toMatch(/Unable to process input image/);
+    expect(e.message).toMatch(/Google said:/);
+    expect(e.message).not.toContain(KEY);
+    expect(e.message).toContain('[key]');
+    expect(e.message).toMatch(/Nothing was filled in/);
+  });
+  it('a 404 includes Google\'s own model-not-found text', () => {
+    const e = explainFailure(404, { error: { status: 'NOT_FOUND', message: `models/gemini-2.5-flash is not found for API version v1beta, key ${KEY}` } }, KEY);
+    expect(e.kind).toBe('model');
+    expect(e.message).toMatch(/could not find that model/);
+    expect(e.message).toMatch(/models\/gemini-2\.5-flash is not found/);
+    expect(e.message).not.toContain(KEY);
+  });
+  it('skips thought parts in a reply', () => {
+    const body = { candidates: [{ content: { parts: [{ thought: true, text: 'hmm' }, { text: JSON.stringify({ lifts: 2 }) }] } }] };
+    expect(parseReply(body)).toEqual({ lifts: 2 });
   });
 });
 

@@ -11,8 +11,12 @@
 import type { CantileverKind, Duty, LadderPosition } from '../engine';
 import { fromGapMm, fromMm, mmString, parseLiftAccess, type FormState, type LengthUnit, type LiftLadder, type ScaffoldType } from './form';
 
-export const GEMINI_MODEL = 'gemini-2.5-flash';
-export const GEMINI_URL = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`;
+/** Current free-tier Flash model (docs, Dec 2026): gemini-2.5-flash was shut down on 1 Dec 2026 and returns 404 for new keys. Official replacement is gemini-3.5-flash-lite, which is on the free tier and accepts images and PDFs. */
+export const GEMINI_API = 'https://generativelanguage.googleapis.com/v1beta';
+export const GEMINI_MODEL = 'gemini-3.5-flash-lite';
+export const generateContentUrl = (model: string): string => `${GEMINI_API}/models/${model}:generateContent`;
+export const MODELS_URL = `${GEMINI_API}/models?pageSize=1000`;
+export const GEMINI_URL = generateContentUrl(GEMINI_MODEL);
 export const KEY_STORAGE = 'scaffmate.geminiKey.v1';
 export const SENT_TO_GOOGLE = 'Drawings are sent to Google to be read. Do not upload anything you are not allowed to share.';
 
@@ -70,7 +74,7 @@ Meanings: "length" is the overall length of the run, end to end. "width" is the 
 "other_details" is anything else on the drawing a scaffolder should know that the keys above do not cover (loads, notes, ties, rakers, hoists, access, ground conditions, title, scale), each as a short plain sentence copied from the drawing.`;
 
 export class ReaderError extends Error {
-  constructor(message: string, readonly kind: 'key' | 'quota' | 'busy' | 'network' | 'reply' | 'file' | 'other' = 'other') {
+  constructor(message: string, readonly kind: 'key' | 'quota' | 'busy' | 'network' | 'reply' | 'file' | 'model' | 'other' = 'other') {
     super(message);
     this.name = 'ReaderError';
   }
@@ -82,31 +86,79 @@ export function splitDataUrl(dataUrl: string): { mime: string; data: string } | 
   return m ? { mime: m[1], data: m[2] } : undefined;
 }
 
-type FetchLike = (url: string, init: { method: string; headers: Record<string, string>; body: string }) => Promise<{ ok: boolean; status: number; json: () => Promise<unknown> }>;
+type FetchLike = (url: string, init: { method: string; headers: Record<string, string>; body?: string }) => Promise<{ ok: boolean; status: number; json: () => Promise<unknown> }>;
 
-/** Turn a failed Google reply into a plain message. Never contains the key. */
-export function explainFailure(status: number, body: unknown): ReaderError {
+/** Strip a key (ours, or one Google echoed) from an error string so it can be shown on screen. */
+export function sanitizeGoogleText(text: string, key = ''): string {
+  let s = text.replace(/\s+/g, ' ').trim();
+  const found = s.match(/AIza[0-9A-Za-z_-]{10,}/g) ?? [];
+  for (const k of [key.trim(), ...found].filter(Boolean)) s = s.split(k).join('[key]');
+  if (s.length > 280) s = `${s.slice(0, 277)}…`;
+  return s;
+}
+
+/** Turn a failed Google reply into a plain message, including Google's own text. Never contains the key. */
+export function explainFailure(status: number, body: unknown, key = ''): ReaderError {
   const err = (body as { error?: { status?: string; message?: string } } | undefined)?.error;
   const code = err?.status ?? '';
-  const msg = (err?.message ?? '').toLowerCase();
+  const raw = typeof err?.message === 'string' ? err.message : '';
+  const msg = raw.toLowerCase();
+  const said = raw ? ` Google said: ${sanitizeGoogleText(raw, key)}` : '';
+  const end = ' Nothing was filled in.';
   if (status === 429 || code === 'RESOURCE_EXHAUSTED') {
-    return new ReaderError('Google says the free quota is used up (too many drawings in a short time, or the daily limit). Wait a minute and try again, or try tomorrow. Nothing was filled in.', 'quota');
+    return new ReaderError(`Google says the free quota is used up (too many drawings in a short time, or the daily limit). Wait a minute and try again, or try tomorrow.${said}${end}`, 'quota');
   }
   if (status === 401 || status === 403 || code === 'PERMISSION_DENIED' || code === 'UNAUTHENTICATED' || msg.includes('api key')) {
-    return new ReaderError('Google did not accept the key. Check it in Settings: paste it again, with no spaces. Nothing was filled in.', 'key');
+    return new ReaderError(`Google did not accept the key. Check it in Settings: paste it again, with no spaces.${said}${end}`, 'key');
   }
-  if (status === 400) return new ReaderError('Google could not read that file (try a clearer photo or a screenshot). Nothing was filled in.', 'file');
+  if (status === 404 || code === 'NOT_FOUND') {
+    return new ReaderError(`Google could not find that model (${status}).${said}${end}`, 'model');
+  }
+  if (status === 400) {
+    const fileish = /image|pdf|document|file|media|inline|mime|unable to process/i.test(raw);
+    return new ReaderError((fileish
+      ? `Google could not read that file (try a clearer photo or a screenshot).${said}${end}`
+      : `Google could not use that request (${status}).${said}${end}`), 'file');
+  }
   if (status === 503 || status === 500 || status === 502 || status === 504 || code === 'UNAVAILABLE') {
-    return new ReaderError('Google is busy right now. Try again in a minute. Nothing was filled in.', 'busy');
+    return new ReaderError(`Google is busy right now. Try again in a minute.${said}${end}`, 'busy');
   }
-  return new ReaderError(`Google sent back an error (${status}). Nothing was filled in.`, 'other');
+  return new ReaderError(`Google sent back an error (${status}).${said}${end}`, 'other');
+}
+
+/**
+ * Choose a current free-tier Flash model from models.list.
+ * Skips retired 2.5 names (they can still appear in the list but generateContent returns 404 for new keys),
+ * and skips live/TTS/image/pro models. Prefers a flash-lite, then gemini-flash-latest, then any flash.
+ */
+export function pickFreeFlashModel(listed: unknown, avoid: string[] = []): string | undefined {
+  const models = (listed && typeof listed === 'object' && Array.isArray((listed as { models?: unknown }).models))
+    ? (listed as { models: { name?: unknown; supportedGenerationMethods?: unknown }[] }).models
+    : [];
+  const skip = new Set(avoid);
+  const names: string[] = [];
+  for (const m of models) {
+    const name = typeof m?.name === 'string' ? m.name.replace(/^models\//, '') : '';
+    if (!name || skip.has(name)) continue;
+    const methods = m.supportedGenerationMethods;
+    if (Array.isArray(methods) && !methods.includes('generateContent')) continue;
+    if (!/flash/i.test(name)) continue;
+    if (/tts|live|image|embed|robotics|lyria|(^|-)pro($|-)|2\.5|2\.0|1\.5/i.test(name)) continue;
+    names.push(name);
+  }
+  const stableLite = names.filter((n) => /flash-lite/i.test(n) && !/preview|exp/i.test(n));
+  if (stableLite.includes(GEMINI_MODEL)) return GEMINI_MODEL;
+  if (stableLite.length) return stableLite[0];
+  if (names.includes('gemini-flash-latest')) return 'gemini-flash-latest';
+  const stable = names.filter((n) => !/preview|exp/i.test(n));
+  return stable[0] ?? names[0];
 }
 
 /** Pull the JSON object out of a Gemini reply. */
 export function parseReply(body: unknown): unknown {
-  const b = body as { candidates?: { content?: { parts?: { text?: string }[] }; finishReason?: string }[]; promptFeedback?: { blockReason?: string } } | undefined;
+  const b = body as { candidates?: { content?: { parts?: { text?: string; thought?: boolean }[] }; finishReason?: string }[]; promptFeedback?: { blockReason?: string } } | undefined;
   const parts = b?.candidates?.[0]?.content?.parts;
-  const text = (parts ?? []).map((p) => p.text ?? '').join('').trim();
+  const text = (parts ?? []).filter((p) => !p.thought).map((p) => p.text ?? '').join('').trim();
   if (!text) {
     throw new ReaderError(b?.promptFeedback?.blockReason
       ? 'Google would not read that drawing. Nothing was filled in.'
@@ -122,36 +174,66 @@ export function parseReply(body: unknown): unknown {
   }
 }
 
+const fetchJson = async (
+  fetchImpl: FetchLike,
+  url: string,
+  init: { method: string; headers: Record<string, string>; body?: string },
+): Promise<{ ok: boolean; status: number; json: unknown }> => {
+  let res: Awaited<ReturnType<FetchLike>>;
+  try {
+    res = await fetchImpl(url, init);
+  } catch {
+    throw new ReaderError('Could not reach Google. Check the signal and try again. Nothing was filled in.', 'network');
+  }
+  let json: unknown;
+  try { json = await res.json(); } catch { json = undefined; }
+  return { ok: res.ok, status: res.status, json };
+};
+
+/** Build the generateContent body. PDFs go as application/pdf, photos as image/*, both in inlineData (REST camelCase). */
+export function readerRequestBody(file: { mime: string; data: string }): unknown {
+  return {
+    contents: [{
+      role: 'user',
+      parts: [
+        { text: PROMPT },
+        { inlineData: { mimeType: file.mime, data: file.data } },
+      ],
+    }],
+    // No temperature: Gemini 3.x dropped sampling parameters; sending one can 400.
+    generationConfig: { responseMimeType: 'application/json' },
+  };
+}
+
 /** Send the drawing to Gemini and return the raw reading. Throws ReaderError with a plain-English message. */
 export async function readDrawingWithGemini(
   key: string,
   drawing: { dataUrl: string; type: string },
   fetchImpl: FetchLike = (url, init) => fetch(url, init) as unknown as ReturnType<FetchLike>,
 ): Promise<unknown> {
-  if (!key.trim()) throw new ReaderError('No Google key set. Add it in Settings on page 1.', 'key');
+  const k = key.trim();
+  if (!k) throw new ReaderError('No Google key set. Add it in Settings on page 1.', 'key');
   const file = splitDataUrl(drawing.dataUrl);
   if (!file || !(file.mime.startsWith('image/') || file.mime === 'application/pdf')) {
     throw new ReaderError('The drawing reader can read photos, screenshots and PDFs only.', 'file');
   }
-  const body = {
-    contents: [{ role: 'user', parts: [{ text: PROMPT }, { inline_data: { mime_type: file.mime, data: file.data } }] }],
-    generationConfig: { responseMimeType: 'application/json', temperature: 0 },
-  };
-  let res: Awaited<ReturnType<FetchLike>>;
-  try {
-    res = await fetchImpl(GEMINI_URL, {
-      method: 'POST',
-      // The key goes in this header only: never in the address.
-      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key.trim() },
-      body: JSON.stringify(body),
-    });
-  } catch {
-    throw new ReaderError('Could not reach Google. Check the signal and try again. Nothing was filled in.', 'network');
+  const headers = { 'Content-Type': 'application/json', 'x-goog-api-key': k };
+  // The key goes in this header only: never in the address.
+  const post = (model: string) => fetchJson(fetchImpl, generateContentUrl(model), {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(readerRequestBody(file)),
+  });
+
+  let res = await post(GEMINI_MODEL);
+  if (!res.ok && (res.status === 404 || (res.json as { error?: { status?: string } } | undefined)?.error?.status === 'NOT_FOUND')) {
+    // The named model is gone (as happened with gemini-2.5-flash). Ask which Flash models this key can use, then retry one.
+    const listed = await fetchJson(fetchImpl, MODELS_URL, { method: 'GET', headers: { 'x-goog-api-key': k } });
+    const fallback = listed.ok ? pickFreeFlashModel(listed.json, [GEMINI_MODEL]) : undefined;
+    if (fallback) res = await post(fallback);
   }
-  let json: unknown;
-  try { json = await res.json(); } catch { json = undefined; }
-  if (!res.ok) throw explainFailure(res.status, json);
-  return parseReply(json);
+  if (!res.ok) throw explainFailure(res.status, res.json, k);
+  return parseReply(res.json);
 }
 
 /* ---- from the reading to page 2 ---- */

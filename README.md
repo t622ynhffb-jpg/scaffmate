@@ -92,4 +92,4 @@ sign-in, sharing, pricing, and 2D/3D drawings. See `QUESTIONS.md`.
 
 ## Drawing reader
 
-Page 1 → Settings: paste a free Google Gemini key (kept in this browser's localStorage on the phone only, sent only to Google in a request header, never saved in a job). Uploading a drawing then sends it from the browser straight to `gemini-2.5-flash` with a JSON prompt. Page 2 is prefilled with what the drawing shows, marked "from drawing"; anything not shown (or outside a sensible range) is left blank and marked "not on drawing". Lengths are converted in code, never by the model. Drawings are sent to Google.
+Page 1 → Settings: paste a free Google Gemini key (kept in this browser's localStorage on the phone only, sent only to Google in a request header, never saved in a job). Uploading a drawing then sends it from the browser straight to `gemini-3.5-flash-lite` with a JSON prompt. Page 2 is prefilled with what the drawing shows, marked "from drawing"; anything not shown (or outside a sensible range) is left blank and marked "not on drawing". Lengths are converted in code, never by the model. Drawings are sent to Google.
