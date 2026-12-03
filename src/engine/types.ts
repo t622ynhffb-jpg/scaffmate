@@ -140,6 +140,8 @@ export interface Position {
   lift?: number;
   /** Distance along the run from the left end, mm. */
   xMm?: number;
+  /** Birdcage only: distance across the width from the front, mm. */
+  yMm?: number;
   /** Row: inside (building side) or outside. */
   row?: 'inside' | 'outside';
   /** Standard pair index, 1-based from the left. */
@@ -229,10 +231,58 @@ export interface GearLine {
   tick?: boolean;
 }
 
+/** Birdcage inputs. Plan is length × width (overall, like the Independent run length). */
+export type BirdcageLocation = 'inside' | 'outside';
+export type BirdcageStability = 'freestanding' | 'tied' | 'butted';
+export type BirdcageBoarding = 'top' | 'top-perimeter' | 'full';
+
+export interface BirdcageInput {
+  lengthMm: number;
+  widthMm: number;
+  duty: Duty;
+  /** Number of lifts above the foot lift (kicker). */
+  lifts: number;
+  liftHeightsMm?: number[];
+  kickerHeightMm?: number;
+  /** Foot lift (kicker) at the base. A single-lift birdcage always gets one. */
+  kickerWanted?: boolean;
+  location: BirdcageLocation;
+  /** Stability along the length direction and across the width direction (mixed = they differ). */
+  stabilityLength: BirdcageStability;
+  stabilityWidth: BirdcageStability;
+  boarding: BirdcageBoarding;
+  /** Top + perimeter: the lift that gets the perimeter boarding. Default: the lift below the top. */
+  perimeterLift?: number;
+  /** Optional override of the maximum bay, mm (both directions). */
+  maxBayMm?: number;
+  extras?: { name: string; qty: number }[];
+}
+
+export interface BirdcageGeometry {
+  lengthMm: number;
+  widthMm: number;
+  maxBayMm: number;
+  baysX: number[];
+  baysY: number[];
+  xs: number[];
+  ys: number[];
+  standards: number;
+  levelsMm: number[];
+  liftHeightsMm: number[];
+  kickerHeightMm: number;
+  footLift: boolean;
+  boardedLifts: number[];
+  guardedLifts: number[];
+  perimeterLift?: number;
+  boardRows: number;
+  topRailMm: number;
+}
+
 export interface CalcResult {
   ok: boolean;
   errors: string[];
   geometry?: Geometry;
+  birdcage?: BirdcageGeometry;
   components: Component[];
   gearList: GearLine[];
   flags: Flag[];

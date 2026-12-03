@@ -21,7 +21,8 @@ describe('scaffold types; only Independent is calculated', () => {
   it('lists the remaining types, and only Independent is calculated', () => {
     // OWNER RULE CHANGE 2 Dec 2026 (t90): Tower removed from the type list.
     expect(SCAFFOLD_TYPES.map((t) => t.value)).toEqual(['independent', 'staircase', 'birdcage', 'cantilever', 'other']);
-    expect(SCAFFOLD_TYPES.filter((t) => t.calculated).map((t) => t.value)).toEqual(['independent']);
+    // OWNER t93 (3 Dec 2026): Birdcage is now calculated (public TG20 rules).
+    expect(SCAFFOLD_TYPES.filter((t) => t.calculated).map((t) => t.value)).toEqual(['independent', 'birdcage']);
     expect(typeIsCalculated('staircase')).toBe(false);
     expect(typeIsCalculated('independent')).toBe(true);
   });
@@ -29,7 +30,7 @@ describe('scaffold types; only Independent is calculated', () => {
   it('marks uncalculated types in the dropdown label, including Staircase', () => {
     expect(scaffoldTypeLabel('independent', true)).toBe('Independent · tube & fitting');
     expect(scaffoldTypeLabel('staircase', true)).toBe('Staircase · not calculated yet');
-    expect(scaffoldTypeLabel('birdcage', true)).toBe('Birdcage · not calculated yet');
+    expect(scaffoldTypeLabel('birdcage', true)).toBe('Birdcage · tube & fitting');
     expect(scaffoldTypeLabel('tower', true)).toBe('Other / design-specific · not calculated yet');
     expect(scaffoldTypeLabel('cantilever', true)).toBe('Cantilever · not calculated yet');
     expect(scaffoldTypeLabel('other', true)).toBe('Other / design-specific · not calculated yet');
@@ -37,7 +38,7 @@ describe('scaffold types; only Independent is calculated', () => {
   });
 
   it('does not return an Independent job input for a fully filled non-calculated type', () => {
-    for (const type of ['staircase', 'birdcage', 'cantilever', 'other'] as const) {
+    for (const type of ['staircase', 'cantilever', 'other'] as const) {
       const { input, missing, notCalculated } = toJobInput(filled({ scaffoldType: type }));
       expect(notCalculated).toBe(true);
       expect(missing).toEqual([]);
@@ -58,6 +59,7 @@ describe('scaffold types; only Independent is calculated', () => {
     expect(normalizeForm({ duty: 'general', length: '26', lengthUnit: 'ft' }).scaffoldType).toBe('independent');
     expect(normalizeScaffoldType('independent')).toBe('independent');
     expect(normalizeScaffoldType('birdcage')).toBe('birdcage');
+    expect(normalizeScaffoldType('cantilever')).toBe('cantilever');
     expect(normalizeScaffoldType('unknown-new-system')).toBe('other');
     expect(normalizeForm({ scaffoldType: 'unknown-new-system' }).scaffoldType).toBe('other');
     const { input, notCalculated } = toJobInput(filled({ scaffoldType: normalizeScaffoldType('unknown-new-system') }));
@@ -66,10 +68,10 @@ describe('scaffold types; only Independent is calculated', () => {
   });
 
   it('WhatsApp text for a non-calculated type has the type and the note, and no gear quantities', () => {
-    const f = filled({ scaffoldType: 'birdcage', address: '10 Example Road' });
+    const f = filled({ scaffoldType: 'cantilever', address: '10 Example Road' });
     const independent = calculate(toJobInput(filled()).input!);
     const text = jobShareText(f, independent, false); // even if a leftover result is passed, it must not be used
-    expect(text).toContain('Type: Birdcage');
+    expect(text).toContain('Type: Cantilever');
     expect(text).toContain(NOT_CALCULATED_NOTE);
     expect(text).not.toContain('Gear list');
     expect(text).not.toMatch(/\d+ ×/);

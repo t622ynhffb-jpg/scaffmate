@@ -1,7 +1,10 @@
-import { equalBays, planMaxBay, resolveCladding, type BoardedBraceChoice, type Cladding, type Duty, type JobInput, type LadderPosition, type LiftAccess, type UnboardedBraceChoice } from '../engine';
+import { birdcageBayPlan, equalBays, planMaxBay, resolveCladding, type BirdcageBoarding, type BirdcageInput, type BirdcageLocation, type BirdcageStability, type BoardedBraceChoice, type Cladding, type Duty, type JobInput, type LadderPosition, type LiftAccess, type UnboardedBraceChoice } from '../engine';
 
 
 export type LengthUnit = 'ft' | 'm';
+
+/** Birdcage stability as chosen: one answer for both directions, or mixed (a different one each way). */
+export type BirdcageStabilityChoice = BirdcageStability | 'mixed';
 
 export const CLADDING_OPTIONS = [
   { value: 'none', label: 'None' },
@@ -14,17 +17,19 @@ export const claddingLabel = (c: Cladding | undefined): string =>
   CLADDING_OPTIONS.find((o) => o.value === c)?.label ?? 'None';
 
 
-/** Types shown in the list. Only Independent is calculated. Tower was removed 2 Dec 2026 (owner: they don't build towers). */
+/** Types shown in the list. Independent and Birdcage are calculated. Tower was removed 2 Dec 2026 (owner: they don't build towers). */
 export const SCAFFOLD_TYPES = [
   { value: 'independent', label: 'Independent · tube & fitting', calculated: true },
   { value: 'staircase', label: 'Staircase · tube & fitting, measured geometry', calculated: false },
-  { value: 'birdcage', label: 'Birdcage', calculated: false },
+  { value: 'birdcage', label: 'Birdcage · tube & fitting', calculated: true },
   { value: 'cantilever', label: 'Cantilever', calculated: false },
   { value: 'other', label: 'Other / design-specific', calculated: false },
 ] as const;
 export type ScaffoldType = typeof SCAFFOLD_TYPES[number]['value'];
 
-export const typeIsCalculated = (type: string | undefined): type is 'independent' => type === 'independent';
+/** Independent and Birdcage are calculated. The others show the not-calculated note. */
+export const typeIsCalculated = (type: string | undefined): type is 'independent' | 'birdcage' => type === 'independent' || type === 'birdcage';
+export const isBirdcage = (type: string | undefined): type is 'birdcage' => type === 'birdcage';
 
 export const NOT_CALCULATED_NOTE = 'Not calculated yet: rules needed';
 
@@ -91,7 +96,17 @@ export interface FormState {
   scaffoldType: ScaffoldType;
   duty: Duty | '';
   lengthMm: string;
+  /** Birdcage plan width, mm (Independent has no width: its rows come from the boards). */
+  widthMm: string;
   lengthUnit: LengthUnit;
+  /** Birdcage choices (owner t93): inside/outside, stability, which lifts are boarded. */
+  bcLocation: BirdcageLocation;
+  bcStability: BirdcageStabilityChoice;
+  bcStabilityLength: BirdcageStability;
+  bcStabilityWidth: BirdcageStability;
+  bcBoarding: BirdcageBoarding;
+  /** Top + perimeter: the lift with perimeter boarding. Blank = the lift below the top. */
+  bcPerimeterLift: string;
   outsideBoards: string;
   insideBoards: string;
   rowSpacingMm: string;
@@ -276,6 +291,14 @@ export function bayPlanFromForm(f: FormState): FormBayPlan | undefined {
 }
 
 
+/** Live birdcage bay plan (both directions) from duty, length and width. */
+export function birdcageBayPlanFromForm(f: FormState) {
+  if (!f.duty) return undefined;
+  const n = (v: string) => (v.trim() !== '' && Number.isFinite(Number(v)) ? Number(v) : undefined);
+  const maxM = n(f.maxBayM);
+  return birdcageBayPlan({ duty: f.duty, lengthMm: n(f.lengthMm), widthMm: n(f.widthMm), maxBayMm: maxM !== undefined ? Math.round(maxM * 1000) : undefined });
+}
+
 /* ---- extras ---- */
 /** True if a saved extra value means "take this" (any number > 0, or an explicit yes/true). */
 export function extraTicked(v: unknown): boolean {
@@ -299,7 +322,8 @@ export const EXTRA_ITEMS = [
 export const RECOMMENDED_LIFT_M = '2';
 
 export const blankForm = (): FormState => ({
-  jobName: '', customer: '', reference: '', address: '', drawing: null, scaffoldType: 'independent', duty: '', lengthMm: '', lengthUnit: 'ft',
+  jobName: '', customer: '', reference: '', address: '', drawing: null, scaffoldType: 'independent', duty: '', lengthMm: '', widthMm: '', lengthUnit: 'ft',
+  bcLocation: 'inside', bcStability: 'freestanding', bcStabilityLength: 'tied', bcStabilityWidth: 'freestanding', bcBoarding: 'top', bcPerimeterLift: '',
   outsideBoards: '', insideBoards: '', rowSpacingMm: '', maxBayM: '', bayCount: '', lifts: '', kickerMm: '', kickerWanted: true, liftHeightM: RECOMMENDED_LIFT_M, liftHeightsM: '',
   boardedLifts: [], ladder: '', liftLadders: {}, bracesBoarded: 'swivel-swivel', bracesUnboarded: 'double-double', tiesWanted: true, ties: '',
   insideGapMm: '', insideRailMethod: 'stop-ends', cladding: 'none', scaffSteps: true, extras: {}, notes: '',
@@ -336,6 +360,13 @@ export function normalizeForm(raw: unknown): FormState {
     bracesUnboarded: f.bracesUnboarded === 'swivel-swivel' || f.bracesUnboarded === 'double-swivel' ? f.bracesUnboarded : 'double-double',
     tiesWanted: f.tiesWanted !== false,
     kickerWanted: f.kickerWanted !== false,
+    widthMm: typeof f.widthMm === 'string' ? f.widthMm : '',
+    bcLocation: f.bcLocation === 'outside' ? 'outside' : 'inside',
+    bcStability: f.bcStability === 'tied' || f.bcStability === 'butted' || f.bcStability === 'mixed' ? f.bcStability : 'freestanding',
+    bcStabilityLength: f.bcStabilityLength === 'freestanding' || f.bcStabilityLength === 'butted' ? f.bcStabilityLength : 'tied',
+    bcStabilityWidth: f.bcStabilityWidth === 'tied' || f.bcStabilityWidth === 'butted' ? f.bcStabilityWidth : 'freestanding',
+    bcBoarding: f.bcBoarding === 'top-perimeter' || f.bcBoarding === 'full' ? f.bcBoarding : 'top',
+    bcPerimeterLift: typeof f.bcPerimeterLift === 'string' ? f.bcPerimeterLift : '',
     bayCount: typeof f.bayCount === 'string' ? f.bayCount : '',
     extras,
     scaffSteps: f.scaffSteps !== false,
@@ -406,10 +437,64 @@ export function liftLadderOf(f: FormState, lift: number): LiftLadder {
   return { on, end, access, ...(saved?.endManual ? { endManual: true } : {}) };
 }
 
-export function toJobInput(f: FormState): { input?: JobInput; missing: string[]; notCalculated?: boolean } {
+/** Stability each way: one choice applies to both directions; mixed uses the two chosen. */
+export function stabilityOf(f: FormState): { length: BirdcageStability; width: BirdcageStability } {
+  if (f.bcStability === 'mixed') return { length: f.bcStabilityLength, width: f.bcStabilityWidth };
+  return { length: f.bcStability, width: f.bcStability };
+}
+
+/** The lift that gets the perimeter boarding: the one typed, or the lift below the top. */
+export function perimeterLiftOf(f: FormState): number | undefined {
+  const lifts = Math.floor(num(f.lifts) || 0);
+  if (lifts < 2) return undefined;
+  const typed = f.bcPerimeterLift.trim() === '' ? NaN : Number(f.bcPerimeterLift);
+  return Number.isInteger(typed) ? typed : lifts - 1;
+}
+
+export function toBirdcageInput(f: FormState): { input?: BirdcageInput; missing: string[] } {
+  const missing: string[] = [];
+  const need = (v: string, name: string) => { if (v.trim() === '' || !Number.isFinite(num(v))) missing.push(name); };
+  if (!f.duty) missing.push('duty');
+  need(f.lengthMm, 'length');
+  need(f.widthMm, 'width');
+  need(f.lifts, 'number of lifts');
+  if (f.kickerWanted !== false || num(f.lifts) === 1) need(f.kickerMm, 'foot lift height');
+  need(f.liftHeightM, 'lift height');
+  if (missing.length) return { missing };
+  const lifts = num(f.lifts);
+  const perLift = f.liftHeightsM.split(',').map((s) => s.trim());
+  const liftHeightsMm = Array.from({ length: lifts }, (_, i) => {
+    const v = perLift[i] !== undefined && perLift[i] !== '' ? Number(perLift[i]) : num(f.liftHeightM);
+    return Math.round(v * 1000);
+  });
+  const st = stabilityOf(f);
+  const input: BirdcageInput = {
+    lengthMm: num(f.lengthMm),
+    widthMm: num(f.widthMm),
+    duty: f.duty as Duty,
+    lifts,
+    liftHeightsMm,
+    kickerHeightMm: f.kickerWanted !== false || lifts === 1 ? num(f.kickerMm) : 0,
+    kickerWanted: f.kickerWanted !== false,
+    location: f.bcLocation,
+    stabilityLength: st.length,
+    stabilityWidth: st.width,
+    boarding: f.bcBoarding,
+    ...(f.bcBoarding === 'top-perimeter' ? { perimeterLift: perimeterLiftOf(f) } : {}),
+    maxBayMm: f.maxBayM.trim() ? Math.round(num(f.maxBayM) * 1000) : undefined,
+    extras: EXTRA_ITEMS.filter((name) => extraTicked(f.extras[name])).map((name) => ({ name, qty: 1 })),
+  };
+  return { input, missing };
+}
+
+export function toJobInput(f: FormState): { input?: JobInput; birdcageInput?: BirdcageInput; missing: string[]; notCalculated?: boolean } {
   const missing: string[] = [];
   // Never fall back to an Independent takeoff for another type (owner t68).
   if (!typeIsCalculated(f.scaffoldType)) return { missing: [], notCalculated: true };
+  if (isBirdcage(f.scaffoldType)) {
+    const bc = toBirdcageInput(f);
+    return { birdcageInput: bc.input, missing: bc.missing };
+  }
   const need = (v: string, name: string) => {
     if (v.trim() === '' || !Number.isFinite(num(v))) missing.push(name);
   };

@@ -86,6 +86,6 @@ come from the owner.
 
 ## What is not covered yet
 
-Corners and returns, towers, birdcages, loading bays, tie design (positions are only estimated), raker design, short access
+Corners and returns, loading bays, birdcage bracing, ties, access and maximum heights (the public TG20 material does not give them; they are flagged, not counted), tie design (positions are only estimated), raker design, short access
 handrails and inside-board handrails, intermediate kicker handrails, drawing upload, PDF export,
 sign-in, sharing, pricing, and 2D/3D drawings. See `QUESTIONS.md`.

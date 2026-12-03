@@ -4,11 +4,11 @@
  * −/+ steppers, lift cards with a Boarded switch). All quantities come from src/engine.
  */
 import { useMemo, useState, type ReactNode } from 'react';
-import { RULE_BY_ID, SOURCES, calculate } from '../engine';
+import { RULE_BY_ID, SOURCES, calculate, calculateBirdcage } from '../engine';
 import type { CalcResult, GearLine, RuleStatus } from '../engine';
 import {
-  CLADDING_OPTIONS, DUTY_HELP, EXTRA_ITEMS, INSIDE_GAP_LIMIT_HELP, NOT_CALCULATED_NOTE, RECOMMENDED_LIFT_M, SCAFFOLD_TYPES, bayPlanFromForm, blankForm, claddingLabel, fromGapMm, fromMm, gapOverLimit, gapUnit, landingOf, liftAccessValue, liftLadderOf, mapLinks, mmString, normalizeForm, parseLiftAccess, scaffoldTypeLabel, switchUnit, taughtSetup,
-  toGapMm, toJobInput, toMm, typeIsCalculated, whatsappUrl, type Drawing, type FormState, type GapUnit, type LengthUnit, type ScaffoldType,
+  CLADDING_OPTIONS, DUTY_HELP, EXTRA_ITEMS, INSIDE_GAP_LIMIT_HELP, NOT_CALCULATED_NOTE, RECOMMENDED_LIFT_M, SCAFFOLD_TYPES, bayPlanFromForm, birdcageBayPlanFromForm, blankForm, claddingLabel, fromGapMm, fromMm, gapOverLimit, gapUnit, isBirdcage, landingOf, perimeterLiftOf, liftAccessValue, liftLadderOf, mapLinks, mmString, normalizeForm, parseLiftAccess, scaffoldTypeLabel, switchUnit, taughtSetup,
+  toGapMm, toJobInput, toMm, typeIsCalculated, whatsappUrl, type Drawing, type BirdcageStabilityChoice, type FormState, type GapUnit, type LengthUnit, type ScaffoldType,
 } from './form';
 import { jobShareText } from './share';
 import { loadJobs, saveJobs, type SavedJob } from './storage';
@@ -264,7 +264,7 @@ function TubeGrid({ result, loading }: { result: CalcResult; loading: boolean })
 function toCsv(form: FormState, result: CalcResult | undefined, loading: boolean) {
   const esc = (v: string | number) => `"${String(v).replace(/"/g, '""')}"`;
   const rows: (string | number)[][] = [
-    ['Scaffmate gear list'], ['Job', form.jobName], ['Scaffold type', scaffoldTypeLabel(form.scaffoldType)], ['Cladding', claddingLabel(form.cladding)],
+    ['Scaffmate gear list'], ['Job', form.jobName], ['Scaffold type', scaffoldTypeLabel(form.scaffoldType)], ...(isBirdcage(form.scaffoldType) ? [] : [['Cladding', claddingLabel(form.cladding)]]),
     ['Reference', form.reference ?? ''], ['Customer', form.customer], ['Address', form.address],
     [DISCLAIMER],
   ];
@@ -300,6 +300,13 @@ function Loadout({ result, loading, setLoading }: { result: CalcResult; loading:
       ))}
     </div>
   );
+}
+
+/** Birdcage: what a lift is. Boarded lifts come from the Boarding choice, not a switch. */
+function bcLiftState(f: FormState, lift: number, lifts: number): 'Boarded' | 'Perimeter boards' | 'Unboarded' {
+  if (f.bcBoarding === 'full' || lift === lifts) return 'Boarded';
+  if (f.bcBoarding === 'top-perimeter' && lift === perimeterLiftOf(f)) return 'Perimeter boards';
+  return 'Unboarded';
 }
 
 type Screen = 'setup' | 'estimate';
@@ -341,8 +348,9 @@ export function App() {
     set('liftHeightsM', arr.every((x) => x === '') ? '' : arr.join(','));
   };
 
-  const { input, missing } = useMemo(() => toJobInput(form), [form]);
-  const result = useMemo(() => (input ? calculate(input) : undefined), [input]);
+  const { input, birdcageInput, missing } = useMemo(() => toJobInput(form), [form]);
+  const result = useMemo(() => (input ? calculate(input) : birdcageInput ? calculateBirdcage(birdcageInput) : undefined), [input, birdcageInput]);
+  const bc = isBirdcage(form.scaffoldType);
   // What the automatic bay count would be, shown when the bays are set by hand.
   const autoBays = useMemo(() => {
     if (!input || input.bayCount === undefined) return undefined;
@@ -404,8 +412,10 @@ export function App() {
     URL.revokeObjectURL(a.href);
   };
 
-  const g = result?.ok ? result.geometry! : undefined;
+  const g = result?.ok ? result.geometry : undefined;
+  const bg = result?.ok ? result.birdcage : undefined;
   const bayPlan = useMemo(() => bayPlanFromForm(form), [form]);
+  const bcBays = useMemo(() => birdcageBayPlanFromForm(form), [form]);
   const m = (mm: number) => (form.lengthUnit === 'ft' ? `${(mm / 304.8).toFixed(1)}ft` : `${(mm / 1000).toFixed(2)}m`);
   const issues = result?.ok ? result.flags.filter((f) => f.level !== 'info') : [];
   const notes = result?.ok ? result.flags.filter((f) => f.level === 'info') : [];
@@ -512,7 +522,7 @@ export function App() {
             <section>
               <SectionHead index="01" title="Type & duty" />
               <div className="stack">
-                <Field label="Scaffolding type" help={typeIsCalculated(form.scaffoldType) ? 'Independent tube & fitting, straight run.' : undefined}>
+                <Field label="Scaffolding type" help={bc ? 'Birdcage, tube & fitting. Public TG20 rules only; see what is not calculated below.' : typeIsCalculated(form.scaffoldType) ? 'Independent tube & fitting, straight run.' : undefined}>
                   <select aria-label="Scaffold type" value={form.scaffoldType} onChange={(e) => set('scaffoldType', e.target.value as ScaffoldType)}>
                     {SCAFFOLD_TYPES.map((t) => (
                       <option key={t.value} value={t.value}>{scaffoldTypeLabel(t.value, true)}</option>
@@ -526,7 +536,7 @@ export function App() {
                   help={DUTY_HELP[form.duty] ?? DUTY_HELP['']}>
                   <select aria-label="Duty" value={form.duty} onChange={(e) => set('duty', e.target.value as FormState['duty'])}>
                     <option value="">Choose…</option>
-                    <option value="very-light">Very light duty</option>
+                    {(!bc || form.duty === 'very-light') && <option value="very-light">Very light duty</option>}
                     <option value="light">Light duty</option>
                     <option value="general">General purpose</option>
                     <option value="heavy">Heavy duty</option>
@@ -535,6 +545,79 @@ export function App() {
               </div>
             </section>
 
+            {bc ? (
+            <section data-testid="birdcage-plan">
+              <SectionHead index="02" title="Plan, location & boarding" />
+              <div className="stack">
+                <Field label="Units" help="Changes every measurement on the job. Switch back and forth freely: nothing drifts.">
+                  <Segmented label="Length unit" value={u} onChange={(v) => setForm((f) => switchUnit(f, v))} options={[{ value: 'ft', label: 'Feet (ft)' }, { value: 'm', label: 'Metres (m)' }]} />
+                </Field>
+                <div className="grid2">
+                  <Field label="Length" hint={u} help="Overall, end to end of the ledgers.">
+                    <DimField label="Length" value={form.lengthMm} scale={1} unit={u} onChange={(v) => set('lengthMm', v)} min={0} />
+                  </Field>
+                  <Field label="Width" hint={u} help="Overall, end to end of the transoms.">
+                    <DimField label="Width" value={form.widthMm} scale={1} unit={u} onChange={(v) => set('widthMm', v)} min={0} />
+                  </Field>
+                </div>
+                <Field label="Location" help={form.bcLocation === 'outside' ? 'TG20 covers outside birdcages, but the public limits are not published. Nothing outside-specific is checked.' : 'Inside, not exposed to wind. The public TG20 checker covers this.'}>
+                  <div data-testid="bc-location">
+                    <Segmented label="Birdcage location" value={form.bcLocation} onChange={(v) => set('bcLocation', v)} options={[{ value: 'inside', label: 'Inside' }, { value: 'outside', label: 'Outside' }]} />
+                  </div>
+                </Field>
+                <Field label="Stability" help="Freestanding, tied or butted. Mixed lets one direction differ from the other. Ties and butting are not counted: the public TG20 material does not give them.">
+                  <div data-testid="bc-stability">
+                    <select aria-label="Stability" value={form.bcStability} onChange={(e) => set('bcStability', e.target.value as BirdcageStabilityChoice)}>
+                      <option value="freestanding">Freestanding</option>
+                      <option value="tied">Tied</option>
+                      <option value="butted">Butted</option>
+                      <option value="mixed">Mixed (different each way)</option>
+                    </select>
+                  </div>
+                </Field>
+                {form.bcStability === 'mixed' && (
+                  <div className="grid2" data-testid="bc-stability-mixed">
+                    <Field label="Along the length">
+                      <select aria-label="Stability along the length" value={form.bcStabilityLength} onChange={(e) => set('bcStabilityLength', e.target.value as FormState['bcStabilityLength'])}>
+                        <option value="freestanding">Freestanding</option>
+                        <option value="tied">Tied</option>
+                        <option value="butted">Butted</option>
+                      </select>
+                    </Field>
+                    <Field label="Across the width">
+                      <select aria-label="Stability across the width" value={form.bcStabilityWidth} onChange={(e) => set('bcStabilityWidth', e.target.value as FormState['bcStabilityWidth'])}>
+                        <option value="freestanding">Freestanding</option>
+                        <option value="tied">Tied</option>
+                        <option value="butted">Butted</option>
+                      </select>
+                    </Field>
+                  </div>
+                )}
+                <Field label="Boarding" help={
+                  form.bcBoarding === 'top' ? 'Only the top lift is boarded. One lift can carry the full load.'
+                  : form.bcBoarding === 'top-perimeter' ? 'Top lift fully boarded plus one perimeter lift. Needs at least 2 lifts. The perimeter lift is flagged: its board layout is not in the public TG20 material.'
+                  : 'Every lift boarded. TG20 lets only one lift carry the full load, plus a second at half load.'
+                }>
+                  <div data-testid="bc-boarding">
+                    <select aria-label="Boarding" value={form.bcBoarding} onChange={(e) => set('bcBoarding', e.target.value as FormState['bcBoarding'])}>
+                      <option value="top">Top lift only</option>
+                      <option value="top-perimeter">Top + perimeter lift</option>
+                      <option value="full">Fully boarded</option>
+                    </select>
+                  </div>
+                </Field>
+                {form.bcBoarding === 'top-perimeter' && (
+                  lifts < 2
+                    ? <p className="not-calculated" role="status" data-testid="bc-perimeter-needs-2">Top + perimeter needs at least 2 lifts. Add a lift.</p>
+                    : (
+                      <Field label="Perimeter lift" hint="lift number" help={`Blank = lift ${lifts - 1} (the lift below the top).`}>
+                        <NumField label="Perimeter lift" value={form.bcPerimeterLift} onChange={(v) => set('bcPerimeterLift', v)} min={1} max={lifts - 1} placeholder={String(perimeterLiftOf(form) ?? lifts - 1)} />
+                      </Field>
+                    )
+                )}
+              </div>
+            </section>
+            ) : (
             <section>
               <SectionHead index="02" title="Length & boards" />
               <div className="stack">
@@ -579,39 +662,50 @@ export function App() {
                 </Field>
               </div>
             </section>
+            )}
 
             <section>
-              <SectionHead index="03" title="Lifts" right={g && <span className="mono-note">top {m(g.levelsMm[g.levelsMm.length - 1])}</span>} />
-              <div className="row-between" data-testid="kicker-option">
-                <span className="field-label">Kicker</span>
-                <Switch label="Kicker" checked={form.kickerWanted !== false} onChange={(b) => set('kickerWanted', b)} />
-              </div>
+              <SectionHead index="03" title="Lifts" right={(g || bg) && <span className="mono-note">top {m((g ?? bg)!.levelsMm[(g ?? bg)!.levelsMm.length - 1])}</span>} />
+              {bc && lifts === 1 ? (
+                <p className="help" data-testid="foot-lift-required">A single-lift birdcage always has a foot lift (TG20). The base lift is used as the foot lift.</p>
+              ) : (
+                <div className="row-between" data-testid="kicker-option">
+                  <span className="field-label">{bc ? 'Foot lift' : 'Kicker'}</span>
+                  <Switch label={bc ? 'Foot lift' : 'Kicker'} checked={form.kickerWanted !== false} onChange={(b) => set('kickerWanted', b)} />
+                </div>
+              )}
               <div className="grid2">
                 <Field label="Number of lifts"><NumField label="Number of lifts" value={form.lifts} onChange={setLifts} min={0} max={20} /></Field>
-                {form.kickerWanted !== false && (
-                  <Field label="Kicker height" hint={u} help="A low lift at the base, 200mm by default.">
-                    <DimField label="Kicker height" value={form.kickerMm} scale={1} unit={u} onChange={(v) => set('kickerMm', v)} min={0} stepFt={0.25} stepM={0.05} />
+                {(form.kickerWanted !== false || (bc && lifts === 1)) && (
+                  <Field label={bc ? 'Foot lift height' : 'Kicker height'} hint={u} help="A low lift at the base, 200mm by default.">
+                    <DimField label={bc ? 'Foot lift height' : 'Kicker height'} value={form.kickerMm} scale={1} unit={u} onChange={(v) => set('kickerMm', v)} min={0} stepFt={0.25} stepM={0.05} />
                   </Field>
                 )}
               </div>
-              <Field label="Lift height" hint={u} help={`Recommended 2m (${fromMm(2000, 'ft')}ft). Change any lift below.`}>
+              <Field label="Lift height" hint={u} help={bc ? `TG20 birdcage: first lift up to 2.5m (${fromMm(2500, 'ft')}ft), then 2m (${fromMm(2000, 'ft')}ft) at most. Change any lift below.` : `Recommended 2m (${fromMm(2000, 'ft')}ft). Change any lift below.`}>
                 <DimField label="Lift height" value={form.liftHeightM} scale={1000} unit={u} onChange={(v) => set('liftHeightM', v)} placeholder={RECOMMENDED_LIFT_M} />
               </Field>
               <ul className="lifts">
                 {Array.from({ length: lifts }, (_, i) => i + 1).map((l) => {
-                  const on = form.boardedLifts.includes(l);
+                  const on = bc ? bcLiftState(form, l, lifts) !== 'Unboarded' : form.boardedLifts.includes(l);
                   return (
                     <li key={l} className={cx('lift-card', on && 'on')}>
                       <div className="lift-top">
                         <span className="lift-name">Lift {l}</span>
-                        <span className="lift-state">{on ? 'Boarded' : 'Unboarded'}</span>
-                        <Switch label={`Lift ${l} boarded`} checked={on}
-                          onChange={(b) => set('boardedLifts', b ? [...form.boardedLifts, l].sort((a, c) => a - c) : form.boardedLifts.filter((x) => x !== l))} />
+                        {bc ? (
+                          <span className="lift-state" data-testid={`bc-lift-state-${l}`}>{bcLiftState(form, l, lifts)}</span>
+                        ) : (
+                          <>
+                            <span className="lift-state">{on ? 'Boarded' : 'Unboarded'}</span>
+                            <Switch label={`Lift ${l} boarded`} checked={on}
+                              onChange={(b) => set('boardedLifts', b ? [...form.boardedLifts, l].sort((a, c) => a - c) : form.boardedLifts.filter((x) => x !== l))} />
+                          </>
+                        )}
                       </div>
-                      <Field label={l === 1 ? (form.kickerWanted !== false ? 'Height from kicker' : 'Height from the base') : `Height from lift ${l - 1}`} hint={u}>
+                      <Field label={l === 1 ? (form.kickerWanted !== false || (bc && lifts === 1) ? (bc ? 'Height from foot lift' : 'Height from kicker') : 'Height from the base') : `Height from lift ${l - 1}`} hint={u}>
                         <DimField label={`Lift ${l} height`} value={perLift[l - 1] ?? ''} scale={1000} unit={u} placeholder={form.liftHeightM || RECOMMENDED_LIFT_M} onChange={(v) => setLiftHeight(l - 1, v)} />
                       </Field>
-                      {g && <p className="mono-note">From ground: {m(g.levelsMm[l])}</p>}
+                      {(g || bg) && <p className="mono-note">From ground: {m((g ?? bg)!.levelsMm[l])}</p>}
                     </li>
                   );
                 })}
@@ -619,6 +713,26 @@ export function App() {
             </section>
 
             <section>
+              {bc ? (
+              <>
+              <SectionHead index="04" title="Bays" right={bcBays && bcBays.countX > 0 && bcBays.countY > 0 ? <span className="mono-note">{bcBays.countX} × {m(bcBays.eachXMm)} by {bcBays.countY} × {m(bcBays.eachYMm)}</span> : undefined} />
+              <div className="mini-card" data-testid="bays-section">
+                {bcBays ? (
+                  <>
+                    {bcBays.countX > 0 && bcBays.countY > 0 && (
+                      <p className="help" data-testid="bc-bay-counts">{bcBays.countX} bay{bcBays.countX === 1 ? '' : 's'} of {m(bcBays.eachXMm)} along the length, {bcBays.countY} bay{bcBays.countY === 1 ? '' : 's'} of {m(bcBays.eachYMm)} across the width.</p>
+                    )}
+                    <p className="help strong" data-testid="bay-reason">{bcBays.reason}</p>
+                  </>
+                ) : <p className="help">Choose the duty, then the max bay is worked out from the TG20 birdcage table.</p>}
+                <details className="sub">
+                  <summary>Overrides</summary>
+                  <Field label="Longest bay" hint={u}><DimField label="Max bay" value={form.maxBayM} scale={1000} unit={u} onChange={(v) => set('maxBayM', v)} /></Field>
+                </details>
+              </div>
+              </>
+              ) : (
+              <>
               <SectionHead index="04" title="Bays" right={bayPlan?.count != null && bayPlan.eachMm != null ? <span className="mono-note">{bayPlan.count} × {m(bayPlan.eachMm)}</span> : undefined} />
               <div className="mini-card" data-testid="bays-section">
                 {bayPlan ? (
@@ -642,8 +756,25 @@ export function App() {
                   </div>
                 </details>
               </div>
+              </>
+              )}
             </section>
 
+            {bc ? (
+            <section id="bc-not-calculated" data-testid="bc-not-calculated">
+              <SectionHead index="05" title="Not calculated for a birdcage" />
+              <ul className="help-list">
+                <li>Bracing: the pattern is on the TG20 compliance sheet.</li>
+                <li>Ties and butting: positions and detail are on the TG20 compliance sheet.</li>
+                <li>Access: no ladders, hatches or landings.</li>
+                <li>Maximum height and the freestanding limit.</li>
+                <li>Outside limits (wind, height, ties).</li>
+                <li>Boards on a perimeter lift.</li>
+              </ul>
+              <p className="help">These are not in the public TG20 material, so nothing is counted for them. The gear list shows what is counted. Each one is flagged under Check before loading.</p>
+            </section>
+            ) : (
+            <>
             <section id="ladders">
               <SectionHead index="05" title="Ladders" />
               {lifts === 0 || landing === undefined ? <p className="help">Add lifts and board at least one to plan the ladders.</p> : (
@@ -730,16 +861,21 @@ export function App() {
               </div>
             </section>
 
+            </>
+            )}
+
             <section id="additional-equipment">
               <SectionHead index="08" title="Additional equipment" />
               <p className="help">Tick what you are taking. Ticked items show on the loadout with a tick, no number.</p>
               <ul className="tick-list">
+                {!bc && (
                 <li>
                   <label className="tick-row">
                     <input type="checkbox" checked={form.scaffSteps !== false} onChange={(e) => set('scaffSteps', e.target.checked)} />
                     <span>Scaff steps</span>
                   </label>
                 </li>
+                )}
                 {EXTRA_ITEMS.map((name) => (
                   <li key={name}>
                     <label className="tick-row">
@@ -749,8 +885,8 @@ export function App() {
                   </li>
                 ))}
               </ul>
-              <button className="btn" onClick={() => setForm((f) => taughtSetup(f))}>Fill taught set-up</button>
-              <p className="help">Fills any blank: general purpose, 4 + 2 boards, 200mm kicker, 2m lifts, front ladder.</p>
+              {!bc && <button className="btn" onClick={() => setForm((f) => taughtSetup(f))}>Fill taught set-up</button>}
+              {!bc && <p className="help">Fills any blank: general purpose, 4 + 2 boards, 200mm kicker, 2m lifts, front ladder.</p>}
             </section>
 
             <section id="job-sketches">
@@ -759,7 +895,9 @@ export function App() {
                   {showSketches ? 'Hide sketches' : 'View sketches'}
                 </button>
               } />
-              {typeIsCalculated(form.scaffoldType) ? (
+              {bc ? (
+                <p className="help" data-testid="bc-no-sketch">Birdcage sketches are not drawn yet. The gear list is counted from the grid of bays.</p>
+              ) : typeIsCalculated(form.scaffoldType) ? (
                 <>
                   {!input && <p className="help">Fill in the job to see the elevation and plan.</p>}
                   {showSketches && result?.ok && (
@@ -783,18 +921,32 @@ export function App() {
             {!typeIsCalculated(form.scaffoldType) && (
               <p className="empty grid-paper not-calculated" role="status" data-testid="not-calculated-results"><span className="hazard bar" />{NOT_CALCULATED_NOTE}</p>
             )}
-            {typeIsCalculated(form.scaffoldType) && !input && <p className="empty grid-paper"><span className="hazard bar" />Fill in {missing.join(', ')} to see the loadout.</p>}
+            {typeIsCalculated(form.scaffoldType) && !input && !birdcageInput && <p className="empty grid-paper"><span className="hazard bar" />Fill in {missing.join(', ')} to see the loadout.</p>}
             {result && !result.ok && <ul className="errors">{result.errors.map((e) => <li key={e}>{e}</li>)}</ul>}
 
-            {typeIsCalculated(form.scaffoldType) && result?.ok && g && (
+            {typeIsCalculated(form.scaffoldType) && result?.ok && (g || bg) && (
               <>
-                <div className="stats">
-                  <div><span className="stat-l">Bays</span><span className="stat-v">{g.bays.length}</span></div>
-                  <div><span className="stat-l">Standards</span><span className="stat-v">{g.pairX.length * 2}</span></div>
-                  <div><span className="stat-l">Lifts</span><span className="stat-v">{g.levelsMm.length - 1}</span></div>
-                  <div><span className="stat-l">To top rail</span><span className="stat-v">{m(g.fullHeightRequiredMm)}</span></div>
-                </div>
-                <p className="mono-note">Rows {g.rowSpacingMm}mm apart · lift levels {g.levelsMm.map(m).join(', ')} · boarded lifts {g.boardedLifts.join(', ') || 'none'}</p>
+                {g ? (
+                  <>
+                    <div className="stats">
+                      <div><span className="stat-l">Bays</span><span className="stat-v">{g.bays.length}</span></div>
+                      <div><span className="stat-l">Standards</span><span className="stat-v">{g.pairX.length * 2}</span></div>
+                      <div><span className="stat-l">Lifts</span><span className="stat-v">{g.levelsMm.length - 1}</span></div>
+                      <div><span className="stat-l">To top rail</span><span className="stat-v">{m(g.fullHeightRequiredMm)}</span></div>
+                    </div>
+                    <p className="mono-note">Rows {g.rowSpacingMm}mm apart · lift levels {g.levelsMm.map(m).join(', ')} · boarded lifts {g.boardedLifts.join(', ') || 'none'}</p>
+                  </>
+                ) : bg && (
+                  <>
+                    <div className="stats" data-testid="bc-stats">
+                      <div><span className="stat-l">Bays</span><span className="stat-v">{bg.baysX.length} × {bg.baysY.length}</span></div>
+                      <div><span className="stat-l">Standards</span><span className="stat-v">{bg.standards}</span></div>
+                      <div><span className="stat-l">Lifts</span><span className="stat-v">{bg.levelsMm.length - 1}</span></div>
+                      <div><span className="stat-l">To top rail</span><span className="stat-v">{m(bg.topRailMm)}</span></div>
+                    </div>
+                    <p className="mono-note">Bays {m(bg.baysX[0])} × {m(bg.baysY[0])} · lift levels {bg.levelsMm.map(m).join(', ')} · boarded lifts {bg.boardedLifts.join(', ')}{bg.perimeterLift ? ` · perimeter lift ${bg.perimeterLift}` : ''}</p>
+                  </>
+                )}
 
                 {issues.length > 0 && (
                   <details className="issues" open>
@@ -809,14 +961,14 @@ export function App() {
 
                 <nav className="out-tabs no-print">
                   <button className={outTab === 'loadout' ? 'on' : ''} onClick={() => setOutTab('loadout')}>Loadout</button>
-                  <button className={outTab === 'sketches' || showSketches ? 'on' : ''} onClick={() => { setOutTab('sketches'); setShowSketches(true); document.getElementById('job-sketches')?.scrollIntoView({ block: 'start' }); }}>Sketches</button>
+                  {!bc && <button className={outTab === 'sketches' || showSketches ? 'on' : ''} onClick={() => { setOutTab('sketches'); setShowSketches(true); document.getElementById('job-sketches')?.scrollIntoView({ block: 'start' }); }}>Sketches</button>}
                   <button className={outTab === 'notes' ? 'on' : ''} onClick={() => setOutTab('notes')}>Notes &amp; rules <span className="count">{notes.length}</span></button>
                 </nav>
                 {outTab === 'loadout' && <Loadout result={result} loading={loading} setLoading={setLoading} />}
                 {/* Printed with the job. On screen they sit in the Scaffold sketches section on page 2, with View / Hide. */}
-                <div className="sketches-panel print-only">
+                {!bc && <div className="sketches-panel print-only">
                   <Sketches result={result} opts={{ unit: form.lengthUnit, insideGapMm: form.insideGapMm.trim() ? Number(form.insideGapMm) : undefined }} />
-                </div>
+                </div>}
                 {outTab === 'notes' && (
                   <ul className="notes-list">
                     {notes.map((f) => <li key={f.message}>{f.message} {f.questionId && <span className="qref">{f.questionId}</span>}</li>)}

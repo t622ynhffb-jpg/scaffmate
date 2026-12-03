@@ -1,4 +1,6 @@
 export { calculate, validate } from './calculate';
+export { calculateBirdcage, birdcageBayPlan, validateBirdcage } from './birdcage';
+export type { BirdcageBayPlan } from './birdcage';
 export { equalBays, planMaxBay, topLiftMm } from './bays';
 export type { BayPlan, BayRuleInput } from './bays';
 export { buildGearList, gearListText, orderRoundUp, skipsOrderRoundUp } from './gearlist';

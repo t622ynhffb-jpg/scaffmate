@@ -48,6 +48,7 @@ export const SOURCES = {
   hbf: 'https://www.hbf.co.uk/documents/6160/Scaffold_Specification_Rev_2_Final_Draft_for_approval_3rd_October_2014.pdf (HBF scaffold specification §7)',
   taylorWimpey: 'https://www.taylorwimpey.co.uk/-/twdxmedia/Files/Head-Office/Commercial/ScaffoldingFreeStandingLadders.pdf (§5.1.14 TG20:21 inspection points)',
   hseLadders: 'https://www.hse.gov.uk/work-at-height/ladders/securing-ladders-used-for-access.htm',
+  smartScaffolderBirdcage: 'https://smartscaffolder.com/help-centre/smart-compliance/internal-birdcage-scaffolding-module-2/ (summary of TG20:21 Operational Guide §13.1, §13.2, Table 13.2)',
   sg25: 'https://www.hbf.co.uk/documents/10412/NASC_SG25-20-Access-and-Egress-from-Scaffolding-FINAL.pdf (NASC SG25:20)',
 };
 
@@ -215,6 +216,38 @@ export const RULES: Rule[] = [
   { id: 'A10-ladder-inside-rail', title: 'Inside handrails, sole board and dropper behind the ladder', status: 'confirmed', spec: '§12, §15; owner answers + side-ladder photo 1 Dec 2026 (t10, t16, t18, t20, t21)',
     text: 'Owner: "always 2 handrails, and a little sole board and dropper behind the ladder", "little gap gets toe board", and (side-ladder photo) the short upright behind the ladder "is a dropper". Applies only where the gap behind the ladder is otherwise open: a stop-end ladder (the stop end is open for it). With inside boards, at the ladder landing: a main and an intermediate inside handrail behind the ladder, each the shortest stock covering the ladder opening + 300mm, from the corner (stop-end) upright to the dropper, with a double at each end (4 doubles). One dropper (5ft tube; the two far-end doubles fix it) with 1 wrap for the little sole board, which is a toe board with 2 toe-board clips (B9). Owner (t20, t21): a front ladder in the end bay needs none of this. The stop-end handrails close the gap, and "no dropper, it will be on both stop end uprights (pair 1)": the toe board there fixes to the inside and outside stop-end uprights. Not added where a full inside guardrail already runs along that lift. (The app has no front ladder in a middle bay yet.)' },
 
+  // ---- Birdcage (public TG20:21 material only, no compliance claim) -----------------
+  { id: 'BC1-bays', title: 'Birdcage bays by duty, both directions', status: 'guidance', spec: 'owner t93; rules-research/birdcage.md §1',
+    sources: ['tg20OpSlides', 'smartScaffolderBirdcage'],
+    text: 'Maximum bay, in both directions: light (0.75 kN/m², load class 1) 2.1m × 2.1m with 9 boards; general purpose (1.5, class 2) 1.9m × 1.9m with 8 boards; heavy (2.0, class 3) 1.7m × 1.7m with 7 boards. No class above heavy for a birdcage. The length and the width are each split into equal bays no longer than the maximum, so no bay is oversize. A standard stands at every grid point. Very light duty uses load class 1.' },
+  { id: 'BC2-lifts', title: 'Birdcage lift heights', status: 'guidance', spec: 'owner t93; rules-research/birdcage.md §2',
+    sources: ['tg20OpSlides', 'smartScaffolderBirdcage'],
+    text: 'First lift up to 2.5m, every lift above it 2.0m at most (Operational Guide §13.2). A taller lift is flagged, not changed.' },
+  { id: 'BC3-plan-limit', title: 'Birdcage plan limit', status: 'guidance', spec: 'owner t93; rules-research/birdcage.md §1',
+    sources: ['smartScaffolderBirdcage'],
+    text: 'The public checker limits the plan to 20m in each direction. Over that is flagged (a design is needed).' },
+  { id: 'BC4-foot-lift', title: 'Foot lift on a single-lift birdcage', status: 'guidance', spec: 'owner t93; rules-research/birdcage.md §2',
+    sources: ['tg20OpSlides', 'smartScaffolderBirdcage'],
+    text: 'A foot lift is required for every single-lift birdcage. The app treats the base (kicker) lift as the foot lift: ledgers and principal transoms at the base, no guardrails (nobody works there). A single-lift birdcage always gets it; with two or more lifts it is optional.' },
+  { id: 'BC5-ledgers-transoms', title: 'Birdcage ledgers and principal transoms', status: 'guidance', spec: 'owner t93; rules-research/birdcage.md §4',
+    sources: ['tg20OpSlides'],
+    text: 'Every lift: a ledger along the length on every grid line, fixed to each standard with a right-angle coupler (double), and a principal transom across the width on every grid line, below the ledgers, also on a double at each standard. Runs longer than 21ft are jointed with sleeves.' },
+  { id: 'BC6-boarded-lifts', title: 'Which lifts are boarded', status: 'guidance', spec: 'owner t93; rules-research/birdcage.md §2',
+    sources: ['tg20OpSlides', 'smartScaffolderBirdcage'],
+    text: 'Top lift only; top lift plus one perimeter lift (needs at least 2 lifts); or every lift fully boarded. Platform boards cover the whole plan with no gaps: rows = the width between the outer standards ÷ 225mm, rounded up. Board-support transoms and board joints use the existing board rules (B1-B4, B8); board transoms sit on the ledgers on putlog couplers (wraps). Lifts that are not boarded get ledgers and principal transoms only.' },
+  { id: 'BC7-perimeter-guardrails', title: 'Guardrails and toe boards round the perimeter', status: 'guidance', spec: 'owner t93; rules-research/birdcage.md §5',
+    sources: ['sg4p15', 'sg4p16'],
+    text: 'Every boarded lift (and the perimeter lift) gets a main and an intermediate guardrail on all four sides, a double at each standard on each side, and a toe board on all four sides. The app\'s existing rules are used for droppers (H4) and toe-board clips (B9). The standards go 1.1m above the top lift.' },
+  { id: 'BC8-not-calculated', title: 'Birdcage items not calculated', status: 'guidance', spec: 'owner t93; rules-research/birdcage.md §3-§5',
+    sources: ['tg20OpSlides', 'smartScaffolderBirdcage'],
+    text: 'The public TG20 material does not give the bracing pattern, tie spacing, butting detail, maximum heights, free-standing height-to-base ratio, access (ladders, landings, hatches), the board layout of a perimeter lift, or the limits for an outside birdcage. They are on the TG20 compliance sheet or need a design. The app flags them and counts none of them.' },
+  { id: 'BC9-loading', title: 'Birdcage loading', status: 'guidance', spec: 'owner t93; rules-research/birdcage.md §2',
+    sources: ['tg20OpSlides', 'smartScaffolderBirdcage'],
+    text: 'One lift may carry the full duty load, plus either a second lift at 50% load or, with perimeter boarding, one perimeter lift. A note, not a count.' },
+  { id: 'BC10-location-stability', title: 'Birdcage location and stability', status: 'guidance', spec: 'owner t93; rules-research/birdcage.md §3',
+    sources: ['tg20OpSlides', 'smartScaffolderBirdcage'],
+    text: 'Inside (not exposed to wind) or outside; free-standing, tied or securely butted, and one can differ from the other direction (Operational Guide §13.1). The public checker covers inside birdcages only; the outside limits are not published. Ties and butting are flagged, not counted.' },
+
   // ---- Other ----------------------------------------------------------------
   { id: 'T1-ties', title: 'Tie positions', status: 'guidance', spec: '§18',
     sources: ['hbf', 'complianceSheet'],
@@ -322,6 +355,14 @@ export const DEFAULTS = {
 
   // Rakers (R1)
   rakerInsideBoardTrigger: 3,
+
+  // Birdcage (BC1-BC3), public TG20:21 Operational Guide overview. Load class 1 = light, 2 = general, 3 = heavy.
+  birdcageMaxBayMm: { 'very-light': 2100, light: 2100, general: 1900, heavy: 1700 } as Record<Duty, number>,
+  birdcageBoardsPerBay: { 'very-light': 9, light: 9, general: 8, heavy: 7 } as Record<Duty, number>,
+  birdcageLoadKnM2: { 'very-light': 0.75, light: 0.75, general: 1.5, heavy: 2.0 } as Record<Duty, number>,
+  birdcageFirstLiftMaxMm: 2500,
+  birdcageLiftMaxMm: 2000,
+  birdcageMaxPlanMm: 20000,
 
 };
 
